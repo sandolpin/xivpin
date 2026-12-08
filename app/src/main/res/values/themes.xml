@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- 起動直後のスプラッシュ。表示が終わると Theme.Xivpin に切り替わる -->
+    <style name="Theme.Xivpin.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Xivpin</item>
+    </style>
+
+    <!-- 画面が描かれる前の背景も、白(夜間モードでは黒)にそろえる -->
+    <style name="Theme.Xivpin" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+
+</resources>
