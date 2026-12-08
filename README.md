@@ -1,4 +1,6 @@
-# さがしにいこう、あなたの『すき』を。
+<img width="4626" height="2662" alt="角丸長方形" src="https://github.com/user-attachments/assets/0d91c5ed-52d3-4c7e-aa05-71def8e27178" />
+
+
 
 xivpin(しぶぴん)は、非公式のPixivクライアントアプリです。新しい見た目。未知なるアニメーション。このアプリであなたの『すき』を探しに、冒険へ出かけましょう。
 <table>
