@@ -4,7 +4,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -78,11 +82,12 @@ fun BookmarkButton(
             .bookmarkClickable(item),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = if (bookmarked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-            contentDescription = if (bookmarked) "ブックマークを解除" else "ブックマーク",
+        HeartWithLock(
+            bookmarked = bookmarked,
+            isPrivate = rememberIsPrivate(item).value,
             tint = tint,
-            modifier = Modifier.size(buttonSize * 0.55f),
+            size = buttonSize * 0.55f,
+            contentDescription = if (bookmarked) "ブックマークを解除" else "ブックマーク",
         )
     }
 }
@@ -107,4 +112,68 @@ fun Modifier.bookmarkClickable(item: WorkItem): Modifier {
                 holder.onLongPressBookmark(item, bounds)
             },
         )
+}
+
+/** この作品を非公開でブックマークしているか(分かっている範囲で。分からないものは公開扱い)。 */
+@Composable
+fun rememberIsPrivate(item: WorkItem): State<Boolean> {
+    val holder = LocalWorkState.current
+    return remember(item.stableKey, holder) {
+        derivedStateOf { item.stableKey in holder.privateKeys.value }
+    }
+}
+
+/**
+ * ハートの絵。ブックマーク済みで非公開のときは、右下に鍵のしるしをつける。
+ * @param size ハート本体の大きさ
+ */
+@Composable
+fun HeartWithLock(
+    bookmarked: Boolean,
+    isPrivate: Boolean,
+    tint: Color,
+    size: Dp,
+    contentDescription: String?,
+) {
+    Box(Modifier.size(size)) {
+        Icon(
+            imageVector = if (bookmarked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (bookmarked && isPrivate) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = size * 0.18f, y = size * 0.18f)
+                    .size(size * 0.55f)
+                    .clip(CircleShape)
+                    .background(Xivpin.colors.heart)
+                    .border(1.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Lock, contentDescription = "非公開", tint = Color.White, modifier = Modifier.size(size * 0.32f))
+            }
+        }
+    }
+}
+
+/**
+ * カードの長押しの動き。呼び出し側が決めていなければ(履歴の選択モードなど以外は)、
+ * ハートの長押しと同じ、タグ保存・公開/非公開の吹き出しを開く。
+ */
+@Composable
+fun rememberCardLongClick(item: WorkItem, custom: (() -> Unit)?): () -> Unit {
+    if (custom != null) return custom
+    val holder = LocalWorkState.current
+    val haptic = LocalHapticFeedback.current
+    return {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        val bounds = CardBounds.get(item.stableKey)
+        // 吹き出しはカードの中央の点に向ける(大きなカードでも画面外に出ないように)
+        if (bounds != null) {
+            holder.onLongPressBookmark(item, Rect(bounds.center.x - 1f, bounds.center.y - 1f, bounds.center.x + 1f, bounds.center.y + 1f))
+        }
+    }
 }

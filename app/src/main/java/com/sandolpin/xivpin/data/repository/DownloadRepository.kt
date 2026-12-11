@@ -48,11 +48,17 @@ data class DownloadTask(
     val title: String,
     val authorId: Long,
     val authorName: String,
-    /** 各ページのオリジナル画質の画像URL */
+    /** ダウンロードするページのオリジナル画質の画像URL(選んだページだけ) */
     val pageUrls: List<String>,
+    /** pageUrls それぞれが、作品の何ページ目か(0始まり)。ファイル名の _p0 などに使う */
+    val pageIndexes: List<Int> = pageUrls.indices.toList(),
+    /** 作品の全ページ数(1枚だけの作品はファイル名に _p を付けない) */
+    val workPageCount: Int = pageUrls.size,
     val status: DownloadStatus = DownloadStatus.QUEUED,
     val donePages: Int = 0,
     val error: String? = null,
+    /** 保存できた画像のUri(完了通知に画像を出すのに使う。Android 9以前は空) */
+    val savedUris: List<String> = emptyList(),
 ) {
     val totalPages: Int get() = pageUrls.size
     val isActive: Boolean get() = status == DownloadStatus.QUEUED || status == DownloadStatus.RUNNING
@@ -96,9 +102,14 @@ class DownloadRepository @Inject constructor(
         }
     }
 
-    /** ダウンロードを始める(順番待ちに入れる)。同じ作品が実行中・待機中なら、何もしない。 */
-    fun enqueue(detail: IllustDetail) {
-        val urls = detail.pageOriginalUrls
+    /**
+     * ダウンロードを始める(順番待ちに入れる)。同じ作品が実行中・待機中なら、何もしない。
+     * @param pages ダウンロードするページ(0始まり)。null なら全ページ
+     */
+    fun enqueue(detail: IllustDetail, pages: List<Int>? = null) {
+        val all = detail.pageOriginalUrls
+        val indexes = (pages ?: all.indices.toList()).filter { it in all.indices }.distinct().sorted()
+        val urls = indexes.map { all[it] }
         if (urls.isEmpty()) {
             _messages.tryEmit("ダウンロードできる画像がありません")
             return
@@ -117,6 +128,8 @@ class DownloadRepository @Inject constructor(
                 authorId = detail.item.authorId,
                 authorName = detail.item.authorName,
                 pageUrls = urls,
+                pageIndexes = indexes,
+                workPageCount = all.size,
             )
             _tasks.update { listOf(task) + it }
         }
@@ -129,7 +142,7 @@ class DownloadRepository @Inject constructor(
         val task = _tasks.value.firstOrNull { it.id == id } ?: return
         if (task.isActive) return
         synchronized(canceledIds) { canceledIds.remove(id) }
-        update(id) { it.copy(status = DownloadStatus.QUEUED, donePages = 0, error = null) }
+        update(id) { it.copy(status = DownloadStatus.QUEUED, donePages = 0, error = null, savedUris = emptyList()) }
         startService()
         queue.trySend(id)
     }
@@ -173,9 +186,11 @@ class DownloadRepository @Inject constructor(
             val baseName = buildBaseName(task, settings.settings.first())
             task.pageUrls.forEachIndexed { index, url ->
                 if (isCanceled(id)) throw CancellationFromUser()
-                val name = if (task.totalPages == 1) baseName else "${baseName}_p$index"
-                downloadOne(url, name)
-                update(id) { it.copy(donePages = index + 1) }
+                val name = if (task.workPageCount == 1) baseName else "${baseName}_p${task.pageIndexes[index]}"
+                val uri = downloadOne(url, name)
+                update(id) {
+                    it.copy(donePages = index + 1, savedUris = if (uri != null) it.savedUris + uri else it.savedUris)
+                }
             }
             update(id) { it.copy(status = DownloadStatus.DONE) }
             _messages.tryEmit("ダウンロード完了: ${task.title}")
@@ -199,18 +214,19 @@ class DownloadRepository @Inject constructor(
     /** ユーザーが中止したことを表す(失敗とは区別する)。 */
     private class CancellationFromUser : Exception()
 
-    private fun downloadOne(url: String, name: String) {
+    private fun downloadOne(url: String, name: String): String? {
         val call = client.newCall(Request.Builder().url(url).build())
         currentCall = call
         call.execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body ?: throw IOException("空の応答です")
             val extension = extensionOf(url)
-            save(name, extension, body.byteStream())
+            return save(name, extension, body.byteStream())
         }
     }
 
-    private fun save(name: String, extension: String, input: InputStream) {
+    /** 保存して、そのUriを返す(Android 9以前は、共有できるUriがないので null)。 */
+    private fun save(name: String, extension: String, input: InputStream): String? {
         val mime = mimeOf(extension)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
@@ -228,6 +244,7 @@ class DownloadRepository @Inject constructor(
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
+                return uri.toString()
             } catch (e: Exception) {
                 resolver.delete(uri, null, null) // 途中までのファイルを残さない
                 throw e
@@ -246,6 +263,7 @@ class DownloadRepository @Inject constructor(
                 throw e
             }
             MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf(mime), null)
+            return null
         }
     }
 

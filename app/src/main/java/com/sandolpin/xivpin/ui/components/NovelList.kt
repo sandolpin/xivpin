@@ -10,6 +10,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import com.sandolpin.xivpin.ui.navigation.LocalSharedTransitionScope
 import kotlinx.coroutines.flow.first
@@ -42,9 +46,22 @@ fun NovelList(
         staggerState.freeze()
     }
 
+    // 引っ張って更新したときは、新しい内容が来たら、もう一度順番に出す
+    var pulled by remember { mutableStateOf(false) }
+    LaunchedEffect(refresh) {
+        if (pulled && refresh !is LoadState.Loading) {
+            pulled = false
+            staggerState.endReplay()
+        }
+    }
+
     RefreshBox(
         isRefreshing = refresh is LoadState.Loading && items.itemCount > 0,
-        onRefresh = { items.refresh() },
+        onRefresh = {
+            pulled = true
+            staggerState.beginReplay()
+            items.refresh()
+        },
         modifier = modifier,
     ) {
         LazyColumn(
@@ -87,7 +104,10 @@ fun NovelList(
                             NovelCard(
                                 item = work,
                                 origin = origin,
-                                onClick = { onWorkClick(work) },
+                                onClick = {
+                                    com.sandolpin.xivpin.ui.navigation.WorkSequence.set(items.itemSnapshotList.items)
+                                    onWorkClick(work)
+                                },
                                 modifier = Modifier.staggerIn(staggerState, index),
                             )
                         }

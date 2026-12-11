@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -35,6 +37,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 import com.sandolpin.xivpin.ui.theme.Xivpin
 
@@ -99,17 +103,43 @@ fun TabbedPager(
     content: @Composable (page: Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    Column(modifier = modifier) {
-        PillTabRow(
-            tabs = tabs,
-            selectedIndex = pagerState.currentPage,
-            onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
-        )
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.weight(1f),
-        ) { page ->
-            content(page)
+    val settings = LocalAppSettings.current
+    if (settings.liquidGlassNav) {
+        // ガラスのタブを、ページの上に重ねて浮かべる。一覧はタブの下までスクロールする
+        val backdrop = rememberLayerBackdrop()
+        val outerInset = LocalTopOverlayInset.current
+        Box(modifier = modifier) {
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                CompositionLocalProvider(LocalTopOverlayInset provides outerInset + GlassTabsSpace) {
+                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                        content(page)
+                    }
+                }
+            }
+            GlassPillTabs(
+                tabs = tabs,
+                pagerState = pagerState,
+                backdrop = backdrop,
+                // ここだけ、ガラスの色を濃くする(一覧が下を通るので、文字を読みやすく)
+                glassAlpha = (settings.glassOpacity / 100f + 0.4f).coerceAtMost(0.92f),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = outerInset + 4.dp),
+            )
+        }
+    } else {
+        Column(modifier = modifier) {
+            PillTabRow(
+                tabs = tabs,
+                selectedIndex = pagerState.currentPage,
+                onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.weight(1f),
+            ) { page ->
+                content(page)
+            }
         }
     }
 }

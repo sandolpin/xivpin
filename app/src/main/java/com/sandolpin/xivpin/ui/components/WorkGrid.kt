@@ -13,7 +13,20 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.platform.LocalConfiguration
 import com.sandolpin.xivpin.ui.navigation.LocalSharedTransitionScope
 import kotlinx.coroutines.flow.first
@@ -51,18 +64,14 @@ fun WorkGrid(
     header: (@Composable () -> Unit)? = null,
     pullToRefresh: Boolean = true,
     columnSetting: Int = LocalAppSettings.current.gridColumns,
-    squareImages: Boolean = false,
+    squareImages: Boolean = GridColumnOptions.isSquare(columnSetting),
     stagger: Boolean = true,
 ) {
     val refresh = items.loadState.refresh
     val append = items.loadState.append
 
     // 列数は設定(オートなら画面の幅から決める)
-    val columns = if (columnSetting == GridColumnOptions.AUTO) {
-        StaggeredGridCells.Adaptive(minSize = 170.dp)
-    } else {
-        StaggeredGridCells.Fixed(columnSetting)
-    }
+    val columns = StaggeredGridCells.Fixed(GridColumnOptions.columns(columnSetting))
 
     // 共有要素アニメーションの最中は、スクロールさせない(動いている途中で位置がずれて、1枚目の動きが乱れるため)
     val transitionActive = LocalSharedTransitionScope.current?.isTransitionActive == true
@@ -75,19 +84,50 @@ fun WorkGrid(
     }
     // 1行に並ぶ数(行ごとに少しずつ遅らせるため。オートのときは画面の幅から見積もる)
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-    val perRow = if (columnSetting == GridColumnOptions.AUTO) {
-        (((screenWidth - 12.dp) / (170.dp + GridSpacing)).toInt()).coerceAtLeast(1)
-    } else {
-        columnSetting
+    val perRow = GridColumnOptions.columns(columnSetting)
+
+    // 最初の表示: 先頭の画像が読み込まれるまで、カードの枠は出さず、中央にローディングを出す。
+    // 読み込めたら、カードを順番に出す(スタッガー)。いちど出した一覧は、戻ってきたときにまた待たない
+    var revealed by rememberSaveable(origin) { mutableStateOf(false) }
+    val hasItems = items.itemCount > 0
+    val context = LocalContext.current
+    LaunchedEffect(hasItems) {
+        if (!stagger || revealed || !hasItems) return@LaunchedEffect
+        val urls = items.itemSnapshotList.items.take(PRELOAD_COUNT).mapNotNull { it.thumbnailUrl }
+        val loader = SingletonImageLoader.get(context)
+        // 画像が来ないときも、最大6秒で出す(ずっとローディングのままにならないように)
+        withTimeoutOrNull(PRELOAD_TIMEOUT_MILLIS) {
+            coroutineScope {
+                urls.map { url -> async { loader.execute(ImageRequest.Builder(context).data(url).build()) } }.awaitAll()
+            }
+        }
+        revealed = true
+    }
+    val showLoader = stagger && ((!hasItems && refresh is LoadState.Loading) || (hasItems && !revealed))
+
+    // 引っ張って更新したときは、新しい内容が来たら、もう一度順番に出す
+    var pulled by remember { mutableStateOf(false) }
+    LaunchedEffect(refresh) {
+        if (pulled && refresh !is LoadState.Loading) {
+            pulled = false
+            staggerState.endReplay()
+        }
     }
 
     RefreshContainer(
         enabled = pullToRefresh,
         // 初回読み込み(スケルトン表示中)は、引っ張り更新のくるくるを出さない
         isRefreshing = refresh is LoadState.Loading && items.itemCount > 0,
-        onRefresh = { items.refresh() },
+        onRefresh = {
+            if (stagger) {
+                pulled = true
+                staggerState.beginReplay()
+            }
+            items.refresh()
+        },
         modifier = modifier,
     ) {
+        Box(Modifier.fillMaxSize()) {
         LazyVerticalStaggeredGrid(
             columns = columns,
             state = state,
@@ -102,6 +142,8 @@ fun WorkGrid(
             }
 
             when {
+                showLoader -> Unit
+
                 items.itemCount == 0 && refresh is LoadState.Loading -> {
                     items(
                         count = SKELETON_COUNT,
@@ -135,7 +177,11 @@ fun WorkGrid(
                             IllustCard(
                                 item = work,
                                 origin = origin,
-                                onClick = { onWorkClick(work) },
+                                onClick = {
+                                    // 作品画面で横にスワイプしたとき、この一覧の前後の作品へ切り替えられるように、並びを渡す
+                                    com.sandolpin.xivpin.ui.navigation.WorkSequence.set(items.itemSnapshotList.items)
+                                    onWorkClick(work)
+                                },
                                 squareImage = squareImages,
                                 modifier = Modifier.staggerIn(staggerState, index / perRow),
                             )
@@ -163,8 +209,16 @@ fun WorkGrid(
                 }
             }
         }
+        if (showLoader) {
+            ShapeLoadingIndicator(Modifier.align(Alignment.Center))
+        }
+        }
     }
 }
+
+/** 最初に画像を先読みする枚数と、待つ時間の上限。 */
+private const val PRELOAD_COUNT = 8
+private const val PRELOAD_TIMEOUT_MILLIS = 6_000L
 
 private const val SKELETON_COUNT = 8
 

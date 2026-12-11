@@ -40,6 +40,7 @@ import com.sandolpin.xivpin.ui.theme.Xivpin
 @Composable
 fun LoginScreen(viewModel: LoginViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.message) {
@@ -108,6 +109,24 @@ fun LoginScreen(viewModel: LoginViewModel = hiltViewModel()) {
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                         )
+                    }
+                }
+                // 保存してあるアカウントがあれば、そこへ戻れる
+                if (accounts.isNotEmpty()) {
+                    Spacer(Modifier.height(24.dp))
+                    Text("保存したアカウントで続ける", fontSize = 14.sp, color = Xivpin.colors.subText)
+                    Spacer(Modifier.height(8.dp))
+                    accounts.forEach { account ->
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { viewModel.onSwitchAccount(account.userId) },
+                            enabled = !state.isLoading,
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth().height(56.dp).padding(vertical = 3.dp),
+                        ) {
+                            com.sandolpin.xivpin.ui.components.AvatarImage(url = account.avatarUrl, size = 36.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(account.name.ifEmpty { account.userId }, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
                 }
             }

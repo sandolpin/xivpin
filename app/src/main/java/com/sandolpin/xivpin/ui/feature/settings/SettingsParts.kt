@@ -1,5 +1,7 @@
 package com.sandolpin.xivpin.ui.feature.settings
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -119,6 +121,10 @@ fun <T> ChoiceRow(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     summary: String? = null,
+    /** 指定すると、絵つきのカードで選ぶダイアログになる */
+    illustration: (@Composable (T, Color) -> Unit)? = null,
+    /** 指定すると、アイコンつきの横長ボタンで選ぶダイアログになる */
+    pillIcon: ((T) -> ImageVector)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     RowBase(
@@ -132,39 +138,11 @@ fun <T> ChoiceRow(
             color = Xivpin.colors.subText,
         )
     }
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(title) },
-            text = {
-                Column {
-                    options.forEach { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectable(
-                                    selected = option == selected,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        onSelect(option)
-                                        open = false
-                                    },
-                                )
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = option == selected, onClick = null)
-                            Text(
-                                text = label(option),
-                                modifier = Modifier.padding(start = 12.dp),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { open = false }) { Text("閉じる") } },
-        )
+    // どの選択ダイアログも、同じ枠(タイトル+キャンセル)で出す。絵もアイコンも無いものは文字だけのボタン
+    if (open && illustration != null) {
+        CardChoiceDialog(title, options, selected, label, illustration, onSelect) { open = false }
+    } else if (open) {
+        PillChoiceDialog(title, options, selected, label, pillIcon, onSelect) { open = false }
     }
 }
 
@@ -230,22 +208,4 @@ fun SliderRow(
             enabled = enabled,
         )
     }
-}
-
-/** 確認ダイアログ(ログアウトなど)。 */
-@Composable
-fun ConfirmDialog(
-    title: String,
-    message: String,
-    confirmLabel: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(message) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("キャンセル") } },
-    )
 }

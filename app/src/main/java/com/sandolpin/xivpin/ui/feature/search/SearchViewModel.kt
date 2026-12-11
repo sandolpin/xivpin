@@ -2,7 +2,6 @@ package com.sandolpin.xivpin.ui.feature.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.sandolpin.xivpin.data.model.BookmarkTag
 import com.sandolpin.xivpin.data.model.TrendTag
 import com.sandolpin.xivpin.data.repository.SearchHistoryRepository
 import com.sandolpin.xivpin.data.repository.SearchRepository
@@ -34,6 +33,7 @@ import kotlinx.coroutines.launch
 class SearchViewModel @Inject constructor(
     private val repository: SearchRepository,
     private val history: SearchHistoryRepository,
+    private val savedTagRepository: com.sandolpin.xivpin.data.repository.SavedTagRepository,
     users: UserRepository,
 ) : ViewModel() {
 
@@ -67,22 +67,22 @@ class SearchViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** 保存したタグ(作品のタグを長押しして登録したもの)。 */
+    val savedTags: StateFlow<List<String>> = savedTagRepository.tags
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun removeSavedTag(tag: String) {
+        viewModelScope.launch { savedTagRepository.toggle(tag) }
+    }
+
     private val _trendIllust = MutableStateFlow<Loadable<List<TrendTag>>>(Loadable.Loading)
     val trendIllust: StateFlow<Loadable<List<TrendTag>>> = _trendIllust.asStateFlow()
 
     private val _trendNovel = MutableStateFlow<Loadable<List<TrendTag>>>(Loadable.Loading)
     val trendNovel: StateFlow<Loadable<List<TrendTag>>> = _trendNovel.asStateFlow()
 
-    private val _bookmarkTags = MutableStateFlow<Loadable<List<BookmarkTag>>>(Loadable.Loading)
-    val bookmarkTags: StateFlow<Loadable<List<BookmarkTag>>> = _bookmarkTags.asStateFlow()
-
     init {
         loadTrending()
-        // 自分のIDが分かってから(ログイン直後は少し遅れる)
-        viewModelScope.launch {
-            val me = users.me.filterNotNull().let { flow -> flow.map { it.id }.distinctUntilChanged() }
-            me.collect { id -> loadBookmarkTags(id) }
-        }
     }
 
     fun loadTrending() {
@@ -90,11 +90,6 @@ class SearchViewModel @Inject constructor(
         _trendNovel.value = Loadable.Loading
         viewModelScope.launch { _trendIllust.value = load { repository.trendingTags(novel = false) } }
         viewModelScope.launch { _trendNovel.value = load { repository.trendingTags(novel = true) } }
-    }
-
-    private suspend fun loadBookmarkTags(userId: Long) {
-        _bookmarkTags.value = Loadable.Loading
-        _bookmarkTags.value = load { repository.bookmarkTags(userId) }
     }
 
     private suspend fun <T> load(block: suspend () -> T): Loadable<T> =

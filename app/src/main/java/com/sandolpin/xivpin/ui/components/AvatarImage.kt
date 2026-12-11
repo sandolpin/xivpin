@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -28,4 +29,18 @@ fun AvatarImage(
             .clip(CircleShape)
             .background(Xivpin.colors.placeholder),
     )
+}
+
+/** 見出し右端のアバター(タップで、マイアカウントへ)。ホーム・新着・ブックマークなどで共通。 */
+@Composable
+fun AvatarAction(url: String?, onClick: () -> Unit, label: String = "マイアカウント") {
+    androidx.compose.foundation.layout.Box(
+        modifier = androidx.compose.ui.Modifier
+            .size(48.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label, onClick = onClick),
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        AvatarImage(url = url, size = 40.dp)
+    }
 }

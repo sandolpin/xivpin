@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,6 +71,12 @@ fun SearchInputField(
                     style = MaterialTheme.typography.bodyLarge,
                     color = Xivpin.colors.subText,
                 )
+            }
+        }
+        // 文字を入れているあいだだけ、検索ボタンの左に消去ボタンを出す(消すと入力前の表示に戻る)
+        if (value.isNotEmpty()) {
+            IconButton(onClick = { onValueChange("") }) {
+                Icon(Icons.Filled.Close, contentDescription = "消去")
             }
         }
         IconButton(onClick = onSearch) {

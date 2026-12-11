@@ -17,6 +17,9 @@ fun XivpinRoot(authState: AuthState) {
     when (authState) {
         AuthState.Loading -> Box(Modifier.fillMaxSize())
         AuthState.LoggedOut -> LoginScreen()
-        is AuthState.LoggedIn -> XivpinNavHost(userId = authState.userId)
+        // アカウントを切り替えたときは、画面全体を作り直して、前のアカウントの状態を持ち越さない
+        is AuthState.LoggedIn -> androidx.compose.runtime.key(authState.userId) {
+            XivpinNavHost(userId = authState.userId)
+        }
     }
 }

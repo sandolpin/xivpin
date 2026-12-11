@@ -24,8 +24,17 @@ sealed interface Route {
     /** フォロー中 / フォロワーの一覧。isFollower=true がフォロワー。 */
     @Serializable data class FollowList(val userId: Long, val isFollower: Boolean) : Route
 
+    /** 通知一覧。 */
+    @Serializable data object Notifications : Route
+
     /** 閲覧履歴。マイ画面から開く。 */
     @Serializable data object History : Route
+
+    /** シリーズ小説の一覧。 */
+    @Serializable data class NovelSeries(val seriesId: Long, val title: String) : Route
+
+    /** 読書リスト(あとで読む)。マイ画面から開く。 */
+    @Serializable data object ReadingList : Route
 
     /** コメント。作品IDと、小説かどうか。 */
     @Serializable data class Comments(val workId: Long, val isNovel: Boolean = false) : Route
@@ -39,8 +48,8 @@ sealed interface Route {
     /** ダウンロード管理。設定の「ダウンロード設定」から開く。 */
     @Serializable data object Downloads : Route
 
-    /** 開発用のAPI確認。設定画面の「APIテスト」から開く。製品版では削除する。 */
-    @Serializable data object Dev : Route
+    /** 設定の1カテゴリの画面。category は SettingsCategory の名前。 */
+    @Serializable data class SettingsDetail(val category: String) : Route
 
     /** まだ作っていない画面の仮置き。title がそのまま見出しになる。 */
     @Serializable data class Soon(val title: String) : Route
@@ -84,6 +93,7 @@ object UserWorksKind {
     const val ILLUST = "illust"
     const val MANGA = "manga"
     const val BOOKMARK = "bookmark"
+    const val NOVEL = "novel"
 }
 
 /** 共有要素アニメーションのキーに使う「開いた元の画面名」。 */
@@ -101,6 +111,8 @@ object Origin {
     const val DETAIL_USER = "detail_user"
     const val USER_ILLUST = "user_illust"
     const val USER_MANGA = "user_manga"
+    const val USER_NOVEL = "user_novel"
+    const val USER_NOVEL_LIST = "user_novel_list"
     const val USER_BOOKMARK = "user_bookmark"
     const val USER_WORKS_LIST = "user_works_list"
 
@@ -112,10 +124,15 @@ object Origin {
     const val DEEP_LINK = "deep_link"
     /** ブックマーク登録ダイアログの「関連作品」から開いた */
     const val BOOKMARK_DIALOG = "bookmark_dialog"
+    const val NOTIFICATION = "notification"
+    const val FOLLOW_LIST = "follow_list"
     const val BOOKMARK_ILLUST = "bookmark_illust"
     const val BOOKMARK_NOVEL = "bookmark_novel"
     const val HISTORY_ILLUST = "history_illust"
     const val HISTORY_NOVEL = "history_novel"
+    const val NOVEL_SERIES = "novel_series"
+    const val READING_MANGA = "reading_manga"
+    const val READING_NOVEL = "reading_novel"
 
     const val AVATAR_DETAIL = "avatar_detail"
     const val AVATAR_MY = "avatar_my"

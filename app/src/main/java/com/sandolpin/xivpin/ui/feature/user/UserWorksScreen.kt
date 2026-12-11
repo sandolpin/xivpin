@@ -18,7 +18,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.sandolpin.xivpin.data.model.WorkItem
+import com.sandolpin.xivpin.ui.components.NovelList
 import com.sandolpin.xivpin.ui.components.WorkGrid
+import com.sandolpin.xivpin.ui.navigation.UserWorksKind
 import com.sandolpin.xivpin.ui.navigation.Origin
 import com.sandolpin.xivpin.ui.navigation.Route
 
@@ -42,10 +44,19 @@ fun UserWorksScreen(
             }
             Text(route.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
-        WorkGrid(
-            items = works,
-            origin = Origin.USER_WORKS_LIST,
-            onWorkClick = { work -> onOpenWork(work, Origin.USER_WORKS_LIST) },
-        )
+        if (route.kind == UserWorksKind.NOVEL) {
+            // 小説は、ほかの小説一覧と同じ縦のカード
+            NovelList(
+                items = works,
+                origin = Origin.USER_NOVEL_LIST,
+                onWorkClick = { work -> onOpenWork(work, Origin.USER_NOVEL_LIST) },
+            )
+        } else {
+            WorkGrid(
+                items = works,
+                origin = Origin.USER_WORKS_LIST,
+                onWorkClick = { work -> onOpenWork(work, Origin.USER_WORKS_LIST) },
+            )
+        }
     }
 }

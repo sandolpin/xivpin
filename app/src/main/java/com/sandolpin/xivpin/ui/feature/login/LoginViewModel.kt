@@ -2,6 +2,7 @@ package com.sandolpin.xivpin.ui.feature.login
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sandolpin.xivpin.core.auth.SavedAccount
 import com.sandolpin.xivpin.data.repository.AuthRepository
 import com.sandolpin.xivpin.data.repository.LoginRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -9,7 +10,9 @@ import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -28,6 +31,19 @@ class LoginViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(LoginUiState())
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
+
+    /** 保存してあるアカウント(ログアウト後や、追加のログインをやめたときに、ここから戻れる) */
+    val accounts: StateFlow<List<SavedAccount>> = authRepository.accounts
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun onSwitchAccount(userId: String) {
+        _state.update { it.copy(isLoading = true, message = null) }
+        viewModelScope.launch {
+            authRepository.switchTo(userId)
+                .onFailure { e -> _state.update { it.copy(isLoading = false, message = e.message ?: "切り替えに失敗しました") } }
+            // 成功時は、AuthState が LoggedIn に変わり、この画面は閉じる
+        }
+    }
 
     fun onLoginClick() {
         _state.update { it.copy(webLogin = authRepository.createLoginRequest(), message = null) }

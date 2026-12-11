@@ -17,6 +17,9 @@ data class UserProfile(
     val followCount: Int,
     val illustCount: Int,
     val mangaCount: Int,
+    val novelCount: Int = 0,
+    /** pixiv で設定しているヘッダー画像 */
+    val backgroundImageUrl: String? = null,
 )
 
 fun UserDetailResponse.toProfile(): UserProfile = UserProfile(
@@ -29,4 +32,6 @@ fun UserDetailResponse.toProfile(): UserProfile = UserProfile(
     followCount = profile?.totalFollowUsers ?: 0,
     illustCount = profile?.totalIllusts ?: 0,
     mangaCount = profile?.totalManga ?: 0,
+    novelCount = profile?.totalNovels ?: 0,
+    backgroundImageUrl = profile?.backgroundImageUrl?.takeIf { it.isNotBlank() },
 )

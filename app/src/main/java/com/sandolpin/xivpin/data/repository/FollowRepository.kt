@@ -31,6 +31,8 @@ class FollowRepository @Inject constructor(
 
     private val inFlight = ConcurrentHashMap.newKeySet<Long>()
 
+    fun isFollowed(userId: Long, serverValue: Boolean): Boolean = _overrides.value[userId] ?: serverValue
+
     /** @param serverValue 画面が持っている(取得した時点の)フォロー状態 */
     suspend fun toggle(userId: Long, serverValue: Boolean): FollowResult {
         if (!inFlight.add(userId)) return FollowResult.Ignored

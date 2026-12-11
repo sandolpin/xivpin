@@ -14,6 +14,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -29,7 +31,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -41,13 +46,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
-import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import com.sandolpin.xivpin.data.model.WorkItem
 import com.sandolpin.xivpin.data.repository.DeepLink
@@ -68,7 +73,6 @@ import com.sandolpin.xivpin.ui.components.LocalWorkState
 import com.sandolpin.xivpin.ui.components.NewIcon
 import com.sandolpin.xivpin.ui.feature.detail.DetailPlaceholderScreen
 import com.sandolpin.xivpin.ui.feature.detail.DetailScreen
-import com.sandolpin.xivpin.ui.feature.home.HomePlaceholderScreen
 import com.sandolpin.xivpin.ui.feature.home.HomeScreen
 import com.sandolpin.xivpin.ui.feature.my.MyScreen
 import com.sandolpin.xivpin.ui.feature.newest.NewScreen
@@ -77,37 +81,58 @@ import com.sandolpin.xivpin.ui.feature.search.SearchScreen
 import com.sandolpin.xivpin.ui.feature.comment.CommentsScreen
 import com.sandolpin.xivpin.ui.feature.bookmark.BookmarkScreen
 import com.sandolpin.xivpin.ui.feature.follow.FollowListScreen
+import com.sandolpin.xivpin.ui.feature.notification.NotificationScreen
 import com.sandolpin.xivpin.ui.feature.history.HistoryScreen
+import com.sandolpin.xivpin.ui.feature.readinglist.ReadingListScreen
 import com.sandolpin.xivpin.ui.feature.download.DownloadViewModel
 import com.sandolpin.xivpin.ui.feature.download.DownloadsScreen
 import com.sandolpin.xivpin.ui.feature.novel.NovelScreen
+import com.sandolpin.xivpin.ui.feature.novel.NovelSeriesScreen
+import com.sandolpin.xivpin.ui.feature.settings.SettingsCategory
+import com.sandolpin.xivpin.ui.feature.settings.SettingsCategoryScreen
 import com.sandolpin.xivpin.ui.feature.settings.SettingsScreen
+import com.sandolpin.xivpin.core.datastore.NavTab
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Person
 import com.sandolpin.xivpin.ui.feature.user.UserDetailScreen
 import com.sandolpin.xivpin.ui.feature.viewer.ViewerScreen
 import com.sandolpin.xivpin.ui.feature.user.UserWorksScreen
 import kotlin.reflect.KClass
 
-/** 下部バーに並べるメイン画面。並べる順・名前・アイコンはここだけで決まる。 */
-private enum class MainTab(
+/** 下部バーに並べる1つの画面。 */
+private class BarTab(
     val route: Route,
     val routeClass: KClass<out Route>,
     val item: BottomBarItem,
-) {
-    Home(
-        Route.Home,
-        Route.Home::class,
-        BottomBarItem("ホーム") { tint -> Icon(Icons.Filled.Home, contentDescription = null, tint = tint) },
-    ),
-    Search(
-        Route.Search,
-        Route.Search::class,
-        BottomBarItem("検索") { tint -> Icon(Icons.Filled.Search, contentDescription = null, tint = tint) },
-    ),
-    New(
+)
+
+private val HomeBarTab = BarTab(
+    Route.Home,
+    Route.Home::class,
+    BottomBarItem("ホーム") { tint -> Icon(Icons.Filled.Home, contentDescription = null, tint = tint) },
+)
+private val SearchBarTab = BarTab(
+    Route.Search,
+    Route.Search::class,
+    BottomBarItem("検索") { tint -> Icon(Icons.Filled.Search, contentDescription = null, tint = tint) },
+)
+
+private fun NavTab.toBarTab(): BarTab = when (this) {
+    NavTab.BOOKMARK -> BarTab(
+        Route.Bookmark,
+        Route.Bookmark::class,
+        BottomBarItem("ブックマーク") { tint -> Icon(Icons.Filled.Bookmark, contentDescription = null, tint = tint) },
+    )
+    NavTab.NEW -> BarTab(
         Route.New,
         Route.New::class,
         BottomBarItem("新着") { tint -> NewIcon(tint) },
-    ),
+    )
+    NavTab.MY -> BarTab(
+        Route.My,
+        Route.My::class,
+        BottomBarItem("自分") { tint -> Icon(Icons.Filled.Person, contentDescription = null, tint = tint) },
+    )
 }
 
 private const val FADE_MILLIS = 220
@@ -134,14 +159,19 @@ fun XivpinNavHost(userId: String) {
     val workState: WorkStateViewModel = hiltViewModel()
     val overrides = workState.overrides.collectAsStateWithLifecycle()
     val followOverrides = workState.followOverrides.collectAsStateWithLifecycle()
-    val holder = remember(workState, overrides, followOverrides) {
+    val privateKeys = workState.privateKeys.collectAsStateWithLifecycle()
+    val readLaterKeys = workState.readLaterKeys.collectAsStateWithLifecycle()
+    val holder = remember(workState, overrides, followOverrides, privateKeys, readLaterKeys) {
         WorkStateHolder(
             overrides = overrides,
+            privateKeys = privateKeys,
             onToggleBookmark = workState::toggleBookmark,
             onLongPressBookmark = workState::openTagEditor,
             followOverrides = followOverrides,
             onToggleFollow = workState::toggleFollow,
             onShowMessage = workState::showMessage,
+            readLaterKeys = readLaterKeys,
+            onToggleReadLater = workState::toggleReadLater,
         )
     }
 
@@ -196,14 +226,15 @@ fun XivpinNavHost(userId: String) {
             val backStackEntry by navController.currentBackStackEntryAsState()
             val destination = backStackEntry?.destination
 
+            // バーの項目: ホーム・検索のあとに、設定で選んだ画面を、選んだ順に並べる
+            val navTabs = LocalAppSettings.current.navTabs
+            val barTabs = remember(navTabs) { listOf(HomeBarTab, SearchBarTab) + navTabs.map { it.toBarTab() } }
+
             val isMy = destination?.hasRoute(Route.My::class) == true
-            // マイ画面はホームから開く画面なので、バーではホームが選ばれた状態にする(設計画像どおり)
-            val selectedTab = if (isMy) {
-                MainTab.Home
-            } else {
-                MainTab.entries.firstOrNull { destination?.hasRoute(it.routeClass) == true }
-            }
-            val barVisible = selectedTab != null
+            // 「自分」をバーに出していないときは、マイ画面はホームから開く画面なので、バーではホームが選ばれた状態にする(設計画像どおり)
+            val selectedIndex = barTabs.indexOfFirst { destination?.hasRoute(it.routeClass) == true }
+                .let { found -> if (found < 0 && isMy) 0 else found }
+            val barVisible = selectedIndex >= 0
 
             // ホームで戻る操作をしても、すぐにはアプリを閉じない。2回続けたときだけホーム画面へ戻る
             val isHomeRoot = destination?.hasRoute(Route.Home::class) == true
@@ -246,7 +277,7 @@ fun XivpinNavHost(userId: String) {
                             avatarUrl = me?.profileImageUrls?.medium,
                             onOpenWork = { work, origin -> navController.openWork(work, origin) },
                             onOpenMy = { navController.navigate(Route.My) },
-                            onOpenNotifications = { navController.navigate(Route.Soon("通知一覧")) },
+                            onOpenNotifications = { navController.navigate(Route.Notifications) },
                         )
                     }
                     screen<Route.Search> {
@@ -272,13 +303,18 @@ fun XivpinNavHost(userId: String) {
                         )
                     }
                     screen<Route.New> {
-                        NewScreen(onOpenWork = { work, origin -> navController.openWork(work, origin) })
+                        NewScreen(
+                            avatarUrl = me?.profileImageUrls?.medium,
+                            onOpenMy = { navController.navigate(Route.My) },
+                            onOpenWork = { work, origin -> navController.openWork(work, origin) },
+                        )
                     }
                     screen<Route.My> {
                         MyScreen(
                             me = me,
                             onBack = { navController.popBackStack() },
                             onOpenSoon = { title -> navController.navigate(Route.Soon(title)) },
+                            onOpenReadingList = { navController.navigate(Route.ReadingList) },
                             onOpenFollowList = { isFollower ->
                                 me?.let { navController.navigate(Route.FollowList(it.id, isFollower)) }
                             },
@@ -295,15 +331,19 @@ fun XivpinNavHost(userId: String) {
                     screen<Route.Settings> {
                         SettingsScreen(
                             onBack = { navController.popBackStack() },
-                            onOpenApiTest = { navController.navigate(Route.Dev) },
-                            onOpenSoon = { title -> navController.navigate(Route.Soon(title)) },
+                            onOpenCategory = { category -> navController.navigate(Route.SettingsDetail(category.name)) },
+                        )
+                    }
+                    screen<Route.SettingsDetail> { entry ->
+                        SettingsCategoryScreen(
+                            category = SettingsCategory.fromKey(entry.toRoute<Route.SettingsDetail>().category),
+                            onBack = { navController.popBackStack() },
                             onOpenDownloads = { navController.navigate(Route.Downloads) },
                         )
                     }
                     screen<Route.Downloads> {
                         DownloadsScreen(onBack = { navController.popBackStack() })
                     }
-                    screen<Route.Dev> { HomePlaceholderScreen(userId = userId, onBack = { navController.popBackStack() }) }
                     screen<Route.Soon> { entry ->
                         PlaceholderScreen(
                             name = entry.toRoute<Route.Soon>().title,
@@ -320,26 +360,99 @@ fun XivpinNavHost(userId: String) {
                                     navController.openUser(author.id, Origin.AVATAR_DETAIL, author.avatarUrl, author.name)
                                 },
                                 onOpenTag = { tag -> navController.navigate(Route.SearchResult(tag)) },
+                                onOpenWork = { work, origin -> navController.openWork(work, origin) },
+                                onOpenComments = { navController.navigate(Route.Comments(route.workId, true)) },
+                                onOpenSeries = { id, title -> navController.navigate(Route.NovelSeries(id, title)) },
                             )
                         } else {
-                            DetailScreen(
-                                route = route,
-                                onBack = { navController.popBackStack() },
-                                onOpenWork = { work, origin -> navController.openWork(work, origin) },
-                                onOpenUser = { author ->
-                                    navController.openUser(author.id, Origin.AVATAR_DETAIL, author.avatarUrl, author.name)
-                                },
-                                onOpenComments = { navController.navigate(Route.Comments(route.workId, route.isNovel)) },
-                                onOpenTag = { tag -> navController.navigate(Route.SearchResult(tag)) },
-                                onOpenViewer = { workId, page -> navController.navigate(Route.Viewer(workId, page)) },
-                            )
+                            // 開いた一覧の並びがあるときは、横にスライドして、前後の作品へページごと切り替える
+                            val pagerData: DetailPagerViewModel = hiltViewModel()
+                            if (pagerData.pages == null) {
+                                val pages = WorkSequence.pagesFor(route.workId)
+                                pagerData.pages = pages
+                                pagerData.page = pages.indexOfFirst { it.id == route.workId }.coerceAtLeast(0)
+                            }
+                            val pages = pagerData.pages.orEmpty()
+
+                            @Composable
+                            fun DetailPage(pageRoute: Route.Detail) {
+                                DetailScreen(
+                                    route = pageRoute,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenWork = { work, origin -> navController.openWork(work, origin) },
+                                    onOpenUser = { author ->
+                                        navController.openUser(author.id, Origin.AVATAR_DETAIL, author.avatarUrl, author.name)
+                                    },
+                                    onOpenComments = { navController.navigate(Route.Comments(pageRoute.workId, pageRoute.isNovel)) },
+                                    onOpenTag = { tag -> navController.navigate(Route.SearchResult(tag)) },
+                                    onOpenViewer = { workId, page -> navController.navigate(Route.Viewer(workId, page)) },
+                                )
+                            }
+
+                            if (pages.size <= 1) {
+                                DetailPage(route)
+                            } else {
+                                val pagerState = rememberPagerState(initialPage = pagerData.page) { pages.size }
+                                LaunchedEffect(pagerState) {
+                                    snapshotFlow { pagerState.currentPage }.collect { pagerData.page = it }
+                                }
+                                HorizontalPager(
+                                    state = pagerState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    // 動いている間だけ隣のページを作る(読み込みを増やさない)
+                                    beyondViewportPageCount = 0,
+                                    key = { pages[it].id },
+                                ) { index ->
+                                    val work = pages[index]
+                                    androidx.compose.runtime.CompositionLocalProvider(
+                                        com.sandolpin.xivpin.ui.navigation.LocalSharedTargetEnabled provides
+                                            (index == pagerState.currentPage),
+                                    ) {
+                                    DetailPage(
+                                        if (work.id == route.workId) {
+                                            route
+                                        } else {
+                                            route.copy(
+                                                workId = work.id,
+                                                isNovel = false,
+                                                thumbnailUrl = work.thumbnailUrl,
+                                                aspectRatio = work.aspectRatio,
+                                            )
+                                        },
+                                    )
+                                    }
+                                }
+                            }
                         }
                     }
                     screen<Route.Bookmark> {
                         BookmarkScreen(
                             avatarUrl = me?.profileImageUrls?.medium,
                             onOpenWork = { work, origin -> navController.openWork(work, origin) },
-                            onOpenMy = { navController.popBackStack() },
+                            onOpenMy = {
+                                // マイ画面から開いたときは戻る。バーから開いたときは、マイ画面を開く
+                                if (navController.previousBackStackEntry?.destination?.hasRoute(Route.My::class) == true) {
+                                    navController.popBackStack()
+                                } else {
+                                    navController.navigate(Route.My)
+                                }
+                            },
+                        )
+                    }
+                    screen<Route.Notifications> {
+                        NotificationScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenWork = { workId, isNovel, thumb ->
+                                navController.navigate(
+                                    Route.Detail(
+                                        workId = workId,
+                                        isNovel = isNovel,
+                                        origin = scopedOrigin(Origin.NOTIFICATION, navController.currentBackStackEntry?.id),
+                                        thumbnailUrl = thumb,
+                                    ),
+                                )
+                            },
+                            onOpenUser = { userId -> navController.openUser(userId, Origin.AVATAR_DETAIL, null, null) },
                         )
                     }
                     screen<Route.FollowList> {
@@ -348,6 +461,19 @@ fun XivpinNavHost(userId: String) {
                             onOpenUser = { user ->
                                 navController.openUser(user.id, Origin.AVATAR_DETAIL, user.avatarUrl, user.name)
                             },
+                            onOpenWork = { work, origin -> navController.openWork(work, origin) },
+                        )
+                    }
+                    screen<Route.NovelSeries> {
+                        NovelSeriesScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenWork = { work, origin -> navController.openWork(work, origin) },
+                        )
+                    }
+                    screen<Route.ReadingList> {
+                        ReadingListScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenWork = { work, origin -> navController.openWork(work, origin) },
                         )
                     }
                     screen<Route.History> {
@@ -394,14 +520,17 @@ fun XivpinNavHost(userId: String) {
 
                 AnimatedVisibility(
                     visible = barVisible,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        // 共有要素(動いているカード)より手前に描く
+                        .aboveSharedElements(),
                     enter = fadeIn() + slideInVertically { it },
                     exit = fadeOut() + slideOutVertically { it },
                 ) {
                     FloatingBottomBar(
-                        items = MainTab.entries.map { it.item },
-                        selectedIndex = selectedTab?.ordinal ?: -1,
-                        onSelect = { index -> navController.switchTab(MainTab.entries[index].route) },
+                        items = barTabs.map { it.item },
+                        selectedIndex = selectedIndex,
+                        onSelect = { index -> navController.switchTab(barTabs[index].route) },
                         backdrop = if (liquidGlass) glassBackdrop else null,
                         glassAlpha = glassAlpha,
                     )
@@ -414,6 +543,7 @@ fun XivpinNavHost(userId: String) {
                     overlay = bookmarkOverlay,
                     onDismiss = workState::dismissOverlay,
                     onConfirmRemove = workState::confirmRemove,
+                    onConfirmUnfollow = workState::confirmUnfollow,
                     onRequestRemove = workState::requestRemove,
                     onChangeRestrict = workState::changeRestrictAfterAdd,
                     onSaveFromEditor = workState::saveFromEditor,
@@ -481,7 +611,10 @@ private fun NavController.switchTab(route: Route) {
     StaggerReplay.bump()
     // マイ画面(ホームから開く画面)が開いたまま切り替えると、そのタブの履歴に残り、
     // あとでそのタブへ戻ったときにマイ画面が出てしまう。先に閉じて、タブの一番上の画面だけを残す
-    if (currentBackStackEntry?.destination?.hasRoute(Route.My::class) == true) {
+    val onMy = currentBackStackEntry?.destination?.hasRoute(Route.My::class) == true
+    // いまマイ画面で「自分」のタブを押したときは、何もしない
+    if (onMy && route == Route.My) return
+    if (onMy) {
         popBackStack()
     }
     navigate(route) {

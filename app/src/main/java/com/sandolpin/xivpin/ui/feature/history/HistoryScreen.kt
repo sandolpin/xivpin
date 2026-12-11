@@ -181,11 +181,7 @@ private fun HistoryIllustGrid(
     val haptic = LocalHapticFeedback.current
     val rows = remember(entries) { buildRows(entries.orEmpty()) }
     val columnSetting = LocalAppSettings.current.gridColumns
-    val columns = if (columnSetting == GridColumnOptions.AUTO) {
-        StaggeredGridCells.Adaptive(minSize = 170.dp)
-    } else {
-        StaggeredGridCells.Fixed(columnSetting)
-    }
+    val columns = StaggeredGridCells.Fixed(GridColumnOptions.columns(columnSetting))
 
     if (entries != null && entries.isEmpty()) {
         EmptyHistory()

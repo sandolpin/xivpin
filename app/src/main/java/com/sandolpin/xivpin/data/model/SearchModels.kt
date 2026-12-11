@@ -2,6 +2,7 @@ package com.sandolpin.xivpin.data.model
 
 import androidx.compose.runtime.Immutable
 import com.sandolpin.xivpin.core.datastore.AppSettings
+import com.sandolpin.xivpin.core.datastore.HiddenWorkDisplay
 import com.sandolpin.xivpin.core.datastore.SearchSort
 import com.sandolpin.xivpin.core.datastore.SearchTarget
 import com.sandolpin.xivpin.data.remote.dto.TrendTagDto
@@ -28,6 +29,8 @@ data class SearchFilter(
     val showAi: Boolean,
     val showR18: Boolean,
     val r18Only: Boolean = false,
+    val showR18G: Boolean = false,
+    val hiddenDisplay: HiddenWorkDisplay = HiddenWorkDisplay.HIDE,
     val showGif: Boolean = true,
     val showComic: Boolean = true,
     val startDate: LocalDate? = null,
@@ -36,7 +39,8 @@ data class SearchFilter(
     /** アプリ側の絞り込み。小説には、種類(GIF・コミック)の条件は関係しない。 */
     fun accepts(item: WorkItem): Boolean {
         if (!showAi && item.isAi) return false
-        if (!showR18 && item.isR18) return false
+        val blocked = if (item.isR18G) !showR18G else if (item.isR18) !showR18 else false
+        if (blocked && (item.isNovel || hiddenDisplay == HiddenWorkDisplay.HIDE)) return false
         if (r18Only && !item.isR18) return false
         if (item.isNovel) return true
         return when (kind) {
@@ -57,6 +61,8 @@ data class SearchFilter(
             sort = s.searchSort,
             showAi = s.showAi,
             showR18 = s.searchShowR18,
+            showR18G = s.showR18G,
+            hiddenDisplay = s.hiddenWorkDisplay,
         )
     }
 }

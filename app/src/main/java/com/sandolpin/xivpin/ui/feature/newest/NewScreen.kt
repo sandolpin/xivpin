@@ -18,6 +18,7 @@ import com.sandolpin.xivpin.data.model.WorkItem
 import com.sandolpin.xivpin.ui.components.NewIcon
 import com.sandolpin.xivpin.ui.components.NovelList
 import com.sandolpin.xivpin.ui.components.TabbedPager
+import com.sandolpin.xivpin.ui.components.AvatarAction
 import com.sandolpin.xivpin.ui.components.TabbedWorkScreen
 import com.sandolpin.xivpin.ui.components.WorkGrid
 import com.sandolpin.xivpin.ui.components.WorkTab
@@ -42,6 +43,8 @@ private val TypeTabs = listOf(
  */
 @Composable
 fun NewScreen(
+    avatarUrl: String?,
+    onOpenMy: () -> Unit,
     onOpenWork: (WorkItem, String) -> Unit,
     viewModel: NewViewModel = hiltViewModel(),
 ) {
@@ -58,6 +61,7 @@ fun NewScreen(
         title = "新着",
         titleIcon = { NewIcon(tint = Xivpin.colors.onBackground, modifier = Modifier.size(width = 30.dp, height = 22.dp)) },
         tabs = SourceTabs,
+        actions = { AvatarAction(url = avatarUrl, onClick = onOpenMy) },
     ) { source ->
         TabbedPager(tabs = TypeTabs) { type ->
             when (source to type) {

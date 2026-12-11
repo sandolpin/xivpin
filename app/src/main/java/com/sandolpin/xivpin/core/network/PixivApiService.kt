@@ -96,6 +96,22 @@ interface PixivApiService {
         @Query("viewer_version") viewerVersion: String = "20221031_ai",
     ): ResponseBody
 
+    /** 小説の関連作品(非公式・未確認)。 */
+    @GET("v1/novel/related")
+    suspend fun relatedNovels(@Query("novel_id") novelId: Long): NovelListResponse
+
+    /** そのユーザーの小説(非公式・未確認)。 */
+    @GET("v1/user/novels")
+    suspend fun userNovels(@Query("user_id") userId: Long): NovelListResponse
+
+    /** シリーズ小説の話の一覧(非公式・未確認)。 */
+    @GET("v2/novel/series")
+    suspend fun novelSeries(@Query("series_id") seriesId: Long): NovelListResponse
+
+    /** うごイラのコマ(zip)の場所と、コマごとの表示時間(非公式・未確認)。 */
+    @GET("v1/ugoira/metadata")
+    suspend fun ugoiraMetadata(@Query("illust_id") illustId: Long): com.sandolpin.xivpin.data.remote.dto.UgoiraMetadataResponse
+
     @GET("v1/novel/recommended")
     suspend fun recommendedNovels(): NovelListResponse
 
@@ -165,6 +181,16 @@ interface PixivApiService {
 
     @GET
     suspend fun userPreviewsByUrl(@Url url: String): UserPreviewListResponse
+
+    /**
+     * 通知の一覧。※エンドポイントと返ってくる形は未検証(推測)。形が分からないので JsonElement で受け、
+     * NotificationRepository が、あり得そうなキーを探して読み取る。
+     */
+    @GET("v1/notification/list")
+    suspend fun notifications(): kotlinx.serialization.json.JsonElement
+
+    @GET
+    suspend fun notificationsByUrl(@Url url: String): kotlinx.serialization.json.JsonElement
 
     @FormUrlEncoded
     @POST("v1/user/follow/add")

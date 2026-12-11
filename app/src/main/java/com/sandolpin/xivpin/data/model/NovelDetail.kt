@@ -17,6 +17,11 @@ data class NovelDetail(
     val seriesTitle: String?,
     val createdAt: String,
     val author: WorkAuthor,
+    val commentCount: Int = 0,
+    val seriesId: Long? = null,
+    /** シリーズの前の話・次の話(無ければ null) */
+    val seriesPrev: WorkItem? = null,
+    val seriesNext: WorkItem? = null,
 )
 
 fun NovelDto.toDetail(): NovelDetail = NovelDetail(
@@ -28,6 +33,8 @@ fun NovelDto.toDetail(): NovelDetail = NovelDetail(
     textLength = textLength,
     seriesTitle = series?.title?.takeIf { it.isNotBlank() },
     createdAt = formatPixivDate(createDate),
+    commentCount = totalComments,
+    seriesId = series?.id?.takeIf { it > 0 },
     author = WorkAuthor(
         id = user?.id ?: 0L,
         name = user?.name.orEmpty(),

@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import androidx.paging.cachedIn
+import com.sandolpin.xivpin.data.model.WorkItem
 import com.sandolpin.xivpin.core.util.toUserMessage
 import com.sandolpin.xivpin.data.model.NovelBlock
 import com.sandolpin.xivpin.data.model.NovelDetail
@@ -47,6 +49,13 @@ class NovelViewModel @Inject constructor(
     private val _body = MutableStateFlow<NovelBodyState>(NovelBodyState.Loading)
     val body: StateFlow<NovelBodyState> = _body.asStateFlow()
 
+    /** 関連作品(本文の下の一覧)。 */
+    val related = repository.related(novelId).cachedIn(viewModelScope)
+
+    /** 作者の最近の小説(ユーザーのボックスに4件)。詳細とは別に読み込み、失敗しても画面は止めない。 */
+    private val _userWorks = MutableStateFlow<List<WorkItem>>(emptyList())
+    val userWorks: StateFlow<List<WorkItem>> = _userWorks.asStateFlow()
+
     init {
         load()
         loadBody()
@@ -63,6 +72,15 @@ class NovelViewModel @Inject constructor(
                     throw e
                 } catch (e: Exception) {
                     // 履歴に残せなくても、閲覧には関係ない
+                }
+                launch {
+                    _userWorks.value = try {
+                        repository.userNovelsPreview(detail.author.id, 4)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
                 }
                 NovelUiState.Success(detail)
             } catch (e: CancellationException) {

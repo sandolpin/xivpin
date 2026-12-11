@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +37,7 @@ import coil3.compose.AsyncImage
 import com.sandolpin.xivpin.data.model.WorkItem
 import com.sandolpin.xivpin.data.model.WorkType
 import com.sandolpin.xivpin.ui.navigation.cardChromeFade
+import com.sandolpin.xivpin.ui.navigation.workBoxShared
 import com.sandolpin.xivpin.ui.navigation.workSharedElement
 import com.sandolpin.xivpin.ui.theme.Xivpin
 
@@ -72,16 +74,34 @@ fun IllustCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     val cardAlpha = LocalCardAlpha.current
+    val cardLongClick = rememberCardLongClick(item, onLongClick)
+    val maskMode = rememberMaskMode(item)
+    val guardedClick = rememberGuardedClick(item, maskMode, onClick)
     val translucent = cardAlpha < 1f
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(WorkCardCorner),
-        color = Xivpin.colors.card.copy(alpha = cardAlpha),
-        // 半透明のときは、文字色は呼び出し側が決めた色(動的背景の文字色)を使い、影は付けない(透けて汚く見えるため)
-        contentColor = if (translucent) LocalContentColor.current else contentColorFor(Xivpin.colors.card),
-        shadowElevation = if (translucent) 0.dp else 3.dp,
+    val cardShape = RoundedCornerShape(WorkCardCorner)
+    // 箱(背景)は、Surface の奥に別に置く。「跳ねる」のとき、作品を閉じる動きで、画像と一緒に動く共有要素になる
+    // カード全体(箱・文字・ハート)を、1つの共有要素にする。画像は、その中でさらに別の共有要素になる
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .trackCardBounds(item.stableKey)
+            .workBoxShared(item.id, item.isNovel, origin),
     ) {
-        Column(modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                // 半透明のときは影を付けない(透けて汚く見えるため)
+                .then(if (translucent) Modifier else Modifier.shadow(3.dp, cardShape))
+                .background(Xivpin.colors.card.copy(alpha = cardAlpha), cardShape),
+        )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = Color.Transparent,
+        // 半透明のときは、文字色は呼び出し側が決めた色(動的背景の文字色)を使う
+        contentColor = if (translucent) LocalContentColor.current else contentColorFor(Xivpin.colors.card),
+    ) {
+        Column(modifier = Modifier.combinedClickable(onClick = guardedClick, onLongClick = cardLongClick)) {
             Box {
                 AsyncImage(
                     model = item.thumbnailUrl,
@@ -91,7 +111,9 @@ fun IllustCard(
                         .fillMaxWidth()
                         .aspectRatio(if (squareImage) 1f else item.aspectRatio)
                         .background(Xivpin.colors.placeholder)
-                        .workSharedElement(item.id, item.isNovel, origin),
+                        .workSharedElement(item.id, item.isNovel, origin)
+                        // 共有要素の内側にかける(戻る動きの間に、ぼかしが強まっていくのが見えるように)
+                        .maskedImage(maskMode, item),
                 )
 
                 if (item.pageCount > 1) {
@@ -137,7 +159,7 @@ fun IllustCard(
                     }
                     if (item.isR18) {
                         Badge(background = R18Red) {
-                            Text("R-18", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                            Text(if (item.isR18G) "R-18G" else "R-18", color = Color.White, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -167,9 +189,12 @@ fun IllustCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                // マンガだけ「あとで読む」を出す(イラストは読書リストの対象外)
+                if (item.type == WorkType.MANGA) ReadLaterButton(item)
                 BookmarkButton(item = item, overlay = false)
             }
         }
+    }
     }
 }
 

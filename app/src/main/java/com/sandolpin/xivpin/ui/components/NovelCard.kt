@@ -7,6 +7,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,9 +37,13 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.sandolpin.xivpin.data.model.WorkItem
 import com.sandolpin.xivpin.ui.navigation.cardChromeFade
+import com.sandolpin.xivpin.ui.navigation.workBoxShared
 import com.sandolpin.xivpin.ui.navigation.workSharedElement
 import com.sandolpin.xivpin.ui.theme.Xivpin
 import java.text.NumberFormat
+
+/** 小説カードの左右の余白。ほかの一覧のカードより小さくして、横幅を広くとっている。 */
+val NovelCardSideMargin = 6.dp
 
 /**
  * 小説の横長カード(影つき)。左に表紙、右に シリーズ名・タイトル・作者・文字数・投稿日、
@@ -52,16 +59,33 @@ fun NovelCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     val holder = LocalWorkState.current
-    Surface(
+    val cardLongClick = rememberCardLongClick(item, onLongClick)
+    val maskMode = rememberMaskMode(item)
+    val guardedClick = rememberGuardedClick(item, maskMode, onClick)
+    val cardShape = RoundedCornerShape(20.dp)
+    // 箱(背景)は、Surface の奥に別に置く。「跳ねる」のとき、作品を閉じる動きで、画像(表紙)と一緒に動く共有要素になる
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = Xivpin.colors.card,
-        shadowElevation = 4.dp,
+            // 左右の余白を小さくして、カードの横幅を広くとる
+            .padding(horizontal = NovelCardSideMargin, vertical = 10.dp)
+            .trackCardBounds(item.stableKey)
+            // カード全体(箱・文字・ボタン)を、1つの共有要素にする。表紙は、その中でさらに別の共有要素になる
+            .workBoxShared(item.id, item.isNovel, origin),
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .shadow(4.dp, cardShape)
+                .background(Xivpin.colors.card, cardShape),
+        )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = Color.Transparent,
     ) {
         Row(
-            modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(12.dp),
+            modifier = Modifier.combinedClickable(onClick = guardedClick, onLongClick = cardLongClick).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AsyncImage(
@@ -73,6 +97,7 @@ fun NovelCard(
                     .height(112.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Xivpin.colors.placeholder)
+                    .maskedImage(maskMode, item)
                     .workSharedElement(item.id, item.isNovel, origin),
             )
 
@@ -96,30 +121,33 @@ fun NovelCard(
                 IconText(Icons.Filled.Person, item.authorName)
                 Spacer(Modifier.height(2.dp))
                 IconText(Icons.Filled.Description, "${NumberFormat.getIntegerInstance().format(item.textLength)}文字")
+                if (item.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    // タグ。長いときは2行で省略する
+                    Text(
+                        text = item.tags.joinToString("  ") { "#$it" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Xivpin.colors.accent,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().cardChromeFade(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (item.isR18) "R-18 ${item.postedDate}" else item.postedDate,
+                        text = if (item.isR18) "${if (item.isR18G) "R-18G" else "R-18"} ${item.postedDate}" else item.postedDate,
                         style = MaterialTheme.typography.labelMedium,
                         color = Xivpin.colors.subText,
                         modifier = Modifier.weight(1f),
                     )
-                    Icon(
-                        imageVector = Icons.Outlined.MoreTime,
-                        contentDescription = "あとで読む",
-                        tint = Xivpin.colors.subText,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable(role = Role.Button) { holder.onShowMessage("読書リストは準備中です") }
-                            .padding(6.dp),
-                    )
+    ReadLaterButton(item)
                     BookmarkButton(item = item, overlay = false, buttonSize = 36.dp)
                 }
             }
         }
+    }
     }
 }
 

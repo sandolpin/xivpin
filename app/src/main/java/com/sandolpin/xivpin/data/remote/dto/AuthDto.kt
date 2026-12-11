@@ -16,4 +16,6 @@ data class AuthUser(
     val id: String,
     val name: String = "",
     val account: String = "",
+    /** アイコン。キーは px_16x16 / px_50x50 / px_170x170 など */
+    @SerialName("profile_image_urls") val profileImageUrls: Map<String, String> = emptyMap(),
 )

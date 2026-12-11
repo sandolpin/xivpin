@@ -13,4 +13,7 @@ data class UserPreviewListResponse(
 @Serializable
 data class UserPreviewDto(
     val user: UserDto,
+    /** そのユーザーの最近の作品(通常は3件ほど)。フォロー一覧のカードに並べる */
+    val illusts: List<IllustDto> = emptyList(),
+    val novels: List<NovelDto> = emptyList(),
 )

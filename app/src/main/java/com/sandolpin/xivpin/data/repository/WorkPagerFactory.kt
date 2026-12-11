@@ -3,6 +3,8 @@ package com.sandolpin.xivpin.data.repository
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
+import com.sandolpin.xivpin.core.datastore.AppSettings
+import com.sandolpin.xivpin.core.datastore.HiddenWorkDisplay
 import com.sandolpin.xivpin.core.datastore.SettingsDataStore
 import com.sandolpin.xivpin.data.model.WorkItem
 import com.sandolpin.xivpin.data.paging.NextUrlPage
@@ -15,12 +17,26 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 
-/** 設定(R-18・AI生成の表示)に応じた絞り込み条件。 */
-data class WorkFilter(val showR18: Boolean, val showAi: Boolean) {
-    fun accepts(item: WorkItem): Boolean =
-        (showR18 || !item.isR18) && (showAi || !item.isAi)
+/**
+ * 設定(R-18・R-18G・AI生成の表示)に応じた絞り込み条件。
+ * R-18などを「表示しない」以外(塗りつぶす・ぼかし)にしているときは、ここでは除かず、カード側で隠して見せる。
+ */
+data class WorkFilter(
+    val showR18: Boolean,
+    val showAi: Boolean,
+    val showR18G: Boolean = false,
+    val hiddenDisplay: HiddenWorkDisplay = HiddenWorkDisplay.HIDE,
+) {
+    fun accepts(item: WorkItem): Boolean {
+        val blocked = if (item.isR18G) !showR18G else if (item.isR18) !showR18 else false
+        if (blocked && (item.isNovel || hiddenDisplay == HiddenWorkDisplay.HIDE)) return false
+        return showAi || !item.isAi
+    }
 }
+
+private fun AppSettings.toWorkFilter() = WorkFilter(showR18, showAi, showR18G, hiddenWorkDisplay)
 
 /**
  * 「作品一覧のFlow<PagingData>」を作る共通の仕組み。
@@ -35,7 +51,7 @@ class WorkPagerFactory @Inject constructor(
 ) {
     /** いまの設定での絞り込み条件。一覧(Pager)を通さず取得した作品に同じ絞り込みをかけるときに使う。 */
     suspend fun currentFilter(): WorkFilter =
-        combine(settings.showR18, settings.showAi) { r18, ai -> WorkFilter(r18, ai) }.first()
+        settings.settings.map { it.toWorkFilter() }.first()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun create(
@@ -43,7 +59,7 @@ class WorkPagerFactory @Inject constructor(
         next: suspend (String) -> NextUrlPage<WorkItem>,
         extraFilter: (WorkItem) -> Boolean = { true },
     ): Flow<PagingData<WorkItem>> =
-        combine(settings.showR18, settings.showAi) { r18, ai -> WorkFilter(r18, ai) }
+        settings.settings.map { it.toWorkFilter() }
             .distinctUntilChanged()
             .flatMapLatest { filter ->
                 Pager(PagingConfig(pageSize = PAGE_SIZE, enablePlaceholders = false)) {

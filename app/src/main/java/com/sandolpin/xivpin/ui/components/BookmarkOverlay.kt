@@ -4,8 +4,19 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -44,6 +55,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,6 +95,7 @@ fun BookmarkOverlayHost(
     overlay: BookmarkOverlay?,
     onDismiss: () -> Unit,
     onConfirmRemove: (WorkItem) -> Unit,
+    onConfirmUnfollow: (userId: Long, serverValue: Boolean) -> Unit,
     onRequestRemove: (WorkItem) -> Unit,
     onChangeRestrict: (WorkItem) -> Unit,
     onSaveFromEditor: (WorkItem, Boolean, List<String>) -> Unit,
@@ -100,13 +113,36 @@ fun BookmarkOverlayHost(
         exit = fadeOut(tween(120)),
     ) {
         var origin by remember { mutableStateOf(Offset.Zero) }
+        // 長押しのときは、対象のカードだけ暗くせず(くり抜いて)目立たせる
+        val spotlight = (shown as? BookmarkOverlay.TagEditor)?.let { editor ->
+            CardBounds.get(editor.item.stableKey)?.takeIf { it.contains(editor.anchor.center) }
+        }
+        val cornerPx = with(LocalDensity.current) { 20.dp.toPx() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { origin = it.positionInRoot() }
-                .background(Color.Black.copy(alpha = 0.45f))
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawRect(Color.Black.copy(alpha = 0.45f))
+                    if (spotlight != null) {
+                        drawRoundRect(
+                            color = Color.Black,
+                            topLeft = Offset(spotlight.left - origin.x, spotlight.top - origin.y),
+                            size = Size(spotlight.width, spotlight.height),
+                            cornerRadius = CornerRadius(cornerPx),
+                            blendMode = BlendMode.Clear,
+                        )
+                    }
+                    drawContent()
+                }
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } },
         ) {
+            // 登録・解除・フォロー解除のカードは、画面の下側に、フェードしながら下から上がってくる
+            val cardMotion = Modifier.animateEnterExit(
+                enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 2 },
+                exit = fadeOut(tween(140)) + slideOutVertically(tween(200)) { it / 2 },
+            )
             when (shown) {
                 is BookmarkOverlay.TagEditor -> TagEditorPopup(
                     state = shown,
@@ -115,7 +151,7 @@ fun BookmarkOverlayHost(
                     onRemove = onRequestRemove,
                 )
 
-                is BookmarkOverlay.Added -> CenterCard {
+                is BookmarkOverlay.Added -> BottomCard(cardMotion) {
                     AddedContent(
                         state = shown,
                         onOpenBookmarkScreen = onOpenBookmarkScreen,
@@ -124,11 +160,19 @@ fun BookmarkOverlayHost(
                     )
                 }
 
-                is BookmarkOverlay.ConfirmRemove -> CenterCard {
+                is BookmarkOverlay.ConfirmRemove -> BottomCard(cardMotion) {
                     ConfirmRemoveContent(
                         item = shown.item,
                         onCancel = onDismiss,
                         onConfirm = { onConfirmRemove(shown.item) },
+                    )
+                }
+
+                is BookmarkOverlay.ConfirmUnfollow -> BottomCard(cardMotion) {
+                    ConfirmUnfollowContent(
+                        state = shown,
+                        onCancel = onDismiss,
+                        onConfirm = { onConfirmUnfollow(shown.userId, shown.serverValue) },
                     )
                 }
 
@@ -138,12 +182,18 @@ fun BookmarkOverlayHost(
     }
 }
 
-/** 画面の中央に出す、角丸のカード。カードの中のタップで閉じないよう、タップは受け止める。 */
+/** 画面の下側に出す、角丸のカード。カードの中のタップで閉じないよう、タップは受け止める。 */
 @Composable
-private fun CenterCard(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+private fun BottomCard(motion: Modifier, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
         Column(
-            modifier = Modifier
+            modifier = motion
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .shadow(8.dp, RoundedCornerShape(20.dp))
@@ -260,6 +310,44 @@ private fun ConfirmRemoveContent(item: WorkItem, onCancel: () -> Unit, onConfirm
     }
 }
 
+@Composable
+private fun ConfirmUnfollowContent(
+    state: BookmarkOverlay.ConfirmUnfollow,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            AvatarImage(url = state.avatarUrl, size = 72.dp)
+            Box(Modifier.align(Alignment.BottomEnd)) {
+                HeartBadge(Xivpin.colors.placeholder) {
+                    Icon(Icons.Filled.PersonRemove, null, tint = Xivpin.colors.subText, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = if (state.name != null) "${state.name}さんのフォローを解除しようとしています" else "フォローを解除しようとしています",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PillOutlinedButton("キャンセル", onCancel, Modifier.weight(1f))
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier.weight(1f).height(40.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Xivpin.colors.heart, contentColor = Color.White),
+            ) {
+                Icon(Icons.Filled.PersonRemove, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("解除", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 // ---- 長押しの吹き出し ----
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -278,6 +366,8 @@ private fun TagEditorPopup(
     }
     val bookmarked = detail?.isBookmarked == true
     val isPrivate = detail?.isPrivate == true
+    // 「保存したタグ」に入っているタグは、色を変えて見せる
+    val savedTags by androidx.hilt.navigation.compose.hiltViewModel<SavedTagsViewModel>().saved.collectAsStateWithLifecycle()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxWpx = with(density) { maxWidth.toPx() }
@@ -300,6 +390,9 @@ private fun TagEditorPopup(
             (anchorCenterX - x).coerceIn(24.dp.toPx(), popupWpx - 24.dp.toPx()).toDp() - arrowW / 2
         }
         val gap = with(density) { 2.dp.toPx() }
+        // 吹き出しを出せる高さ(上か下の空き)から、タグ以外の部分(約270dp)を引いた残りが、タグの欄の最大の高さ
+        val availableDp = with(density) { (if (above) anchorTop else maxHpx - anchorBottom).toDp() }
+        val tagAreaMax = (availableDp - 290.dp).coerceIn(64.dp, 220.dp)
 
         Column(
             modifier = Modifier
@@ -307,8 +400,10 @@ private fun TagEditorPopup(
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
                     val y = if (above) anchorTop - placeable.height - gap else anchorBottom + gap
+                    // 画面の上下からはみ出さないように収める
+                    val maxY = (maxHpx - placeable.height).coerceAtLeast(0f)
                     layout(placeable.width, placeable.height) {
-                        placeable.place(IntOffset(x.roundToInt(), y.roundToInt().coerceAtLeast(0)))
+                        placeable.place(IntOffset(x.roundToInt(), y.coerceIn(0f, maxY).roundToInt()))
                     }
                 }
                 .pointerInput(Unit) { detectTapGestures { } },
@@ -323,13 +418,6 @@ private fun TagEditorPopup(
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text("タグを保存", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "ブックマークタグを登録できます",
-                        fontSize = 10.sp,
-                        color = Xivpin.colors.subText,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 when {
@@ -337,10 +425,15 @@ private fun TagEditorPopup(
                     detail == null || detail.tags.isEmpty() ->
                         Text("登録できるタグがありません", style = MaterialTheme.typography.bodySmall, color = Xivpin.colors.subText)
 
-                    else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // タグが多いときは、この部分だけ縦にスクロールさせて、画面からはみ出さないようにする
+                    else -> FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.heightIn(max = tagAreaMax).verticalScroll(rememberScrollState()),
+                    ) {
                         detail.tags.forEach { tag ->
                             val on = tag.name in selected
-                            TagChip(tag.name, on) { if (on) selected.remove(tag.name) else selected.add(tag.name) }
+                            TagChip(tag.name, on, saved = tag.name in savedTags) { if (on) selected.remove(tag.name) else selected.add(tag.name) }
                         }
                     }
                 }
@@ -376,11 +469,17 @@ private fun TagEditorPopup(
 }
 
 @Composable
-private fun TagChip(name: String, selected: Boolean, onClick: () -> Unit) {
+private fun TagChip(name: String, selected: Boolean, saved: Boolean = false, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) Xivpin.colors.accent else Xivpin.colors.placeholder)
+            .background(
+                when {
+                    selected -> Xivpin.colors.accent
+                    saved -> Xivpin.colors.heart.copy(alpha = 0.22f)
+                    else -> Xivpin.colors.placeholder
+                },
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -388,7 +487,7 @@ private fun TagChip(name: String, selected: Boolean, onClick: () -> Unit) {
         Icon(
             Icons.Filled.Sell,
             contentDescription = null,
-            tint = if (selected) Xivpin.colors.onAccent else Xivpin.colors.subText,
+            tint = if (selected) Xivpin.colors.onAccent else if (saved) Xivpin.colors.heart else Xivpin.colors.subText,
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(4.dp))
@@ -396,7 +495,7 @@ private fun TagChip(name: String, selected: Boolean, onClick: () -> Unit) {
             text = name,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            color = if (selected) Xivpin.colors.onAccent else Xivpin.colors.onBackground,
+            color = if (selected) Xivpin.colors.onAccent else if (saved) Xivpin.colors.heart else Xivpin.colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 200.dp),

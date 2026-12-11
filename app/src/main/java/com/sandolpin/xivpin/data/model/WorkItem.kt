@@ -20,6 +20,8 @@ data class WorkItem(
     val pageCount: Int,
     val isBookmarked: Boolean,
     val isR18: Boolean,
+    /** R-18G(グロテスク)。isR18 も true になる */
+    val isR18G: Boolean = false,
     val isAi: Boolean,
     val authorId: Long,
     val authorName: String,

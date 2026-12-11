@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -31,13 +32,29 @@ class WorkStateViewModel @Inject constructor(
     private val bookmarks: BookmarkRepository,
     private val follows: FollowRepository,
     private val illusts: IllustRepository,
+    private val readLater: com.sandolpin.xivpin.data.repository.ReadLaterRepository,
 ) : ViewModel() {
 
     val overrides: StateFlow<Map<String, Boolean>> = bookmarks.overrides
     val followOverrides: StateFlow<Map<Long, Boolean>> = follows.overrides
 
+    val readLaterKeys: StateFlow<Set<String>> = readLater.observeKeys().stateIn(
+        viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptySet(),
+    )
+
+    /** 「あとで読む」ボタン。入っていれば外し、無ければ読書リストに足す。 */
+    fun toggleReadLater(item: WorkItem) {
+        viewModelScope.launch {
+            val added = readLater.toggle(item, currentlyIn = item.stableKey in readLaterKeys.value)
+            _messages.tryEmit(if (added) "読書リストに追加しました" else "読書リストから外しました")
+        }
+    }
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    /** 非公開でブックマークしている作品(ロック付きのハートを出す) */
+    val privateKeys: StateFlow<Set<String>> = bookmarks.privateKeys
 
     private val _overlay = MutableStateFlow<BookmarkOverlay?>(null)
 
@@ -139,7 +156,21 @@ class WorkStateViewModel @Inject constructor(
         _overlay.value = null
     }
 
-    fun toggleFollow(userId: Long, serverValue: Boolean) {
+    /** フォローボタン。未フォローならすぐフォロー、フォロー中なら確認ダイアログを出す(まだ解除しない)。 */
+    fun toggleFollow(userId: Long, serverValue: Boolean, name: String?, avatarUrl: String?) {
+        if (follows.isFollowed(userId, serverValue)) {
+            _overlay.value = BookmarkOverlay.ConfirmUnfollow(userId, serverValue, name, avatarUrl)
+            return
+        }
+        performFollowToggle(userId, serverValue)
+    }
+
+    fun confirmUnfollow(userId: Long, serverValue: Boolean) {
+        _overlay.value = null
+        performFollowToggle(userId, serverValue)
+    }
+
+    private fun performFollowToggle(userId: Long, serverValue: Boolean) {
         viewModelScope.launch {
             when (val result = follows.toggle(userId, serverValue)) {
                 is FollowResult.Changed ->
@@ -178,6 +209,14 @@ sealed interface BookmarkOverlay {
 
     /** 解除の確認 */
     data class ConfirmRemove(val item: WorkItem) : BookmarkOverlay
+
+    /** フォロー解除の確認 */
+    data class ConfirmUnfollow(
+        val userId: Long,
+        val serverValue: Boolean,
+        val name: String?,
+        val avatarUrl: String?,
+    ) : BookmarkOverlay
 
     /** 長押しの吹き出し。anchor はハートの位置(画面全体の座標) */
     data class TagEditor(

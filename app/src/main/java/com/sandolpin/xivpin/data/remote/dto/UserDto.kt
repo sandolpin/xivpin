@@ -16,6 +16,8 @@ data class UserProfileDto(
     @SerialName("total_illusts") val totalIllusts: Int = 0,
     @SerialName("total_manga") val totalManga: Int = 0,
     @SerialName("total_novels") val totalNovels: Int = 0,
+    /** ユーザーが pixiv で設定しているヘッダー(背景)画像。未設定は null か空 */
+    @SerialName("background_image_url") val backgroundImageUrl: String? = null,
 )
 
 @Serializable

@@ -29,12 +29,15 @@ fun FollowButton(
     userId: Long,
     serverFollowed: Boolean,
     modifier: Modifier = Modifier,
+    /** 解除の確認ダイアログに出す、ユーザーの名前とアイコン(省略可) */
+    userName: String? = null,
+    avatarUrl: String? = null,
 ) {
     val holder = LocalWorkState.current
     val followed by remember(userId, serverFollowed) {
         derivedStateOf { holder.followOverrides.value[userId] ?: serverFollowed }
     }
-    val onClick = { holder.onToggleFollow(userId, serverFollowed) }
+    val onClick = { holder.onToggleFollow(userId, serverFollowed, userName, avatarUrl) }
 
     if (followed) {
         OutlinedButton(onClick = onClick, modifier = modifier) {

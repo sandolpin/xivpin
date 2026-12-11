@@ -52,10 +52,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -69,6 +70,9 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.sandolpin.xivpin.ui.theme.Xivpin
+
+/** 一覧の上に浮かべている部品(ガラスのタブ)の高さ。一覧の先頭の余白に足して、先頭の作品が隠れないようにする。 */
+val LocalTopOverlayInset = androidx.compose.runtime.compositionLocalOf { 0.dp }
 
 /**
  * @param icon アイコンの描画。引数は、選択状態に応じて決まるアイコンの色
@@ -124,7 +128,7 @@ fun FloatingBottomBar(
     glassAlpha: Float = 0.1f,
 ) {
     val count = items.size
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val density = LocalDensity.current
     val tabWidthPx = with(density) { TabWidth.toPx() }
     val barPaddingPx = with(density) { BarPadding.toPx() }
@@ -169,7 +173,7 @@ fun FloatingBottomBar(
                     val down = awaitFirstDown()
                     pressed = true
                     // 触れた瞬間の振動
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     val max = (count - 1).toFloat()
                     fun toIndex(x: Float) = ((x - barPaddingPx) / tabWidthPx - 0.5f).coerceIn(0f, max)
                     var last = toIndex(down.position.x)
@@ -180,7 +184,7 @@ fun FloatingBottomBar(
                         if (!change.pressed) break
                         val x = toIndex(change.position.x)
                         if (x.roundToInt() != last.roundToInt()) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         }
                         last = x
                         target = x
@@ -190,7 +194,11 @@ fun FloatingBottomBar(
                     pressed = false
                     target = index.toFloat()
                     // 別の項目に切り替わるときは、少し強めの振動
-                    if (index != currentSelected) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (index != currentSelected) {
+                        view.performHapticFeedback(
+                            if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS,
+                        )
+                    }
                     currentOnSelect(index)
                 }
             },
@@ -240,7 +248,7 @@ fun FloatingBottomBar(
             // 大きさは実際のサイズで変える(はみ出して見える)。中心は項目の中心のまま
             .requiredSize(indicatorWidth, indicatorHeight)
         // ③ 項目の絵と文字(バーの上に描く)
-        TabsRow(items, selectedIndex, nearest, accent, currentOnSelect, Modifier.padding(horizontal = BarPadding))
+        TabsRow(items, selectedIndex, nearest, accent, currentOnSelect, Modifier.padding(horizontal = BarPadding), scale = 1f)
 
         // ④ 印のレンズが覗く中身(画面には出さず記録だけする)。
         //    レンズより一回り広く取るので、はみ出した部分にも中身がある。
@@ -264,7 +272,7 @@ fun FloatingBottomBar(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                TabsRow(items, selectedIndex, nearest, accent, currentOnSelect, Modifier)
+                TabsRow(items, selectedIndex, nearest, accent, currentOnSelect, Modifier, scale = 1f)
             }
         }
 
@@ -298,6 +306,8 @@ private fun TabsRow(
     accent: Color,
     onSelect: (Int) -> Unit,
     modifier: Modifier,
+    /** つかんでいる間の、絵と文字の拡大(各項目の中心を基準に拡大する) */
+    scale: Float = 1f,
 ) {
     Row(modifier = modifier.height(IndicatorHeight)) {
         items.forEachIndexed { index, item ->
@@ -315,6 +325,10 @@ private fun TabsRow(
                         role = Role.Tab
                         selected = index == selectedIndex
                         onClick { onSelect(index); true }
+                    }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
                     },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -355,11 +369,12 @@ val FloatingBottomBarHeight: Dp = 76.dp
  */
 @Composable
 fun floatingBarContentPadding(): PaddingValues {
+    val topInset = LocalTopOverlayInset.current
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     return PaddingValues(
         start = 12.dp,
         end = 12.dp,
-        top = 12.dp,
+        top = 12.dp + topInset,
         bottom = FloatingBottomBarHeight + navigationBar + 12.dp,
     )
 }

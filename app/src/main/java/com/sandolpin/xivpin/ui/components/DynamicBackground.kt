@@ -1,5 +1,6 @@
 package com.sandolpin.xivpin.ui.components
 
+import com.sandolpin.xivpin.core.datastore.DynamicPattern
 import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -79,7 +80,14 @@ private const val TWO_PI = (2 * PI).toFloat()
  * @param strength 強さ 5〜100(%)。色の濃さに効く
  */
 @Composable
-fun DynamicBackdrop(colors: List<Color>, strength: Int, modifier: Modifier = Modifier) {
+fun DynamicBackdrop(
+    colors: List<Color>,
+    strength: Int,
+    modifier: Modifier = Modifier,
+    speed: Int = 100,
+    pattern: DynamicPattern = DynamicPattern.PATTERN1,
+) {
+    val speedRate = speed.coerceIn(20, 300) / 100f
     val intensity = strength.coerceIn(5, 100) / 100f
 
     // 色が取れたとき、ぱっと変わらず、ゆっくり馴染ませる
@@ -94,15 +102,46 @@ fun DynamicBackdrop(colors: List<Color>, strength: Int, modifier: Modifier = Mod
         transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(blob.periodMillis, easing = LinearEasing), RepeatMode.Restart),
+            animationSpec = infiniteRepeatable(tween((blob.periodMillis / speedRate).toInt().coerceAtLeast(500), easing = LinearEasing), RepeatMode.Restart),
             label = "blobPhase",
         )
     }
+
+    // パターン2: 1色だけを、左下の隅から照らすライトとして、ゆっくり揺らす
+    val lightPhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween((14_000 / speedRate).toInt().coerceAtLeast(500), easing = LinearEasing),
+            RepeatMode.Restart,
+        ),
+        label = "lightPhase",
+    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawBehind {
+                if (pattern == DynamicPattern.PATTERN2) {
+                    val a = c0.alpha * intensity
+                    if (c0.alpha == 0f) return@drawBehind
+                    val t = lightPhase * TWO_PI
+                    // 丸い光が、画面のまわりを一定の速さで周回する(画面の縁に沿った楕円の軌道)
+                    val center = Offset(
+                        x = size.width * (0.5f + 0.55f * cos(t)),
+                        y = size.height * (0.5f + 0.55f * sin(t)),
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            0f to c0.copy(alpha = a),
+                            0.5f to c0.copy(alpha = a * 0.5f),
+                            1f to Color.Transparent,
+                            center = center,
+                            radius = max(size.width, size.height) * 0.6f,
+                        ),
+                    )
+                    return@drawBehind
+                }
                 val blobColors = listOf(c0, c1, c2, c3)
                 val base = max(size.width, size.height)
                 Blobs.forEachIndexed { i, blob ->
@@ -112,7 +151,8 @@ fun DynamicBackdrop(colors: List<Color>, strength: Int, modifier: Modifier = Mod
                     val t = phases[i].value * TWO_PI + blob.phase
                     val center = Offset(
                         x = size.width * (blob.x + blob.driftX * sin(t)),
-                        y = size.height * (blob.y + blob.driftY * cos(t * 0.8f)),
+                        // 周期の途中で切れ目(ジャンプ)が出ないよう、周期の整数倍の速さで動かす
+                        y = size.height * (blob.y + blob.driftY * cos(t * 2f)),
                     )
                     drawRect(
                         brush = Brush.radialGradient(

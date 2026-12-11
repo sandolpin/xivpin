@@ -7,6 +7,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -26,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ダウンロード中の通知を出し続けるためのフォアグラウンドサービス。
@@ -90,23 +94,60 @@ class DownloadService : Service() {
         super.onDestroy()
     }
 
-    /** 完了・失敗した分の通知を、1件ずつ出す(同じものを2回出さない)。 */
+    /** 完了・失敗した分の通知を、1件ずつ出す(同じものを2回出さない)。完了には、保存した画像を添える。 */
     private fun notifyFinished(tasks: List<DownloadTask>) {
         if (!canNotify()) return
-        val manager = NotificationManagerCompat.from(this)
-        tasks.filter { (it.status == DownloadStatus.DONE || it.status == DownloadStatus.FAILED) && notified.add(it.id) }
-            .forEach { task ->
+        val targets = tasks.filter {
+            (it.status == DownloadStatus.DONE || it.status == DownloadStatus.FAILED) && notified.add(it.id)
+        }
+        if (targets.isEmpty()) return
+        // 画像の読み込みは重いので、裏で行ってから通知する
+        scope.launch {
+            val manager = NotificationManagerCompat.from(this@DownloadService)
+            targets.forEach { task ->
                 val done = task.status == DownloadStatus.DONE
-                val notification = NotificationCompat.Builder(this, CHANNEL_DONE)
+                val firstUri = if (done) task.savedUris.firstOrNull()?.let(Uri::parse) else null
+                val bitmap = firstUri?.let { withContext(Dispatchers.IO) { loadThumbnail(it) } }
+                val builder = NotificationCompat.Builder(this@DownloadService, CHANNEL_DONE)
                     .setSmallIcon(if (done) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
                     .setContentTitle(if (done) "ダウンロード完了" else "ダウンロードに失敗しました")
                     .setContentText(if (done) "${task.title}(${task.totalPages}枚)" else task.title)
-                    .setContentIntent(openAppIntent())
+                    .setContentIntent(if (firstUri != null) viewImageIntent(firstUri, task.id) else openAppIntent())
                     .setAutoCancel(true)
-                    .build()
-                manager.notify(DONE_ID_BASE + (task.id % 1000).toInt(), notification)
+                if (bitmap != null) {
+                    // 折りたたみ時は右側のサムネイル、展開すると大きな画像になる
+                    builder.setLargeIcon(bitmap)
+                    builder.setStyle(
+                        NotificationCompat.BigPictureStyle()
+                            .bigPicture(bitmap)
+                            .bigLargeIcon(null as Bitmap?),
+                    )
+                }
+                manager.notify(DONE_ID_BASE + (task.id % 1000).toInt(), builder.build())
             }
+        }
     }
+
+    /** 通知に出す画像。大きな画像をそのまま読むと重いので、幅1024px程度に縮めて読む。 */
+    private fun loadThumbnail(uri: Uri): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= THUMB_WIDTH) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** 通知を押したとき、保存した画像をギャラリーなどで開く。 */
+    private fun viewImageIntent(uri: Uri, taskId: Long): PendingIntent = PendingIntent.getActivity(
+        this,
+        taskId.toInt(),
+        Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/*")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     private fun progressNotification(title: String, done: Int, total: Int): Notification =
         NotificationCompat.Builder(this, CHANNEL_PROGRESS)
@@ -148,5 +189,6 @@ class DownloadService : Service() {
         const val CHANNEL_DONE = "download_done"
         const val PROGRESS_ID = 1001
         const val DONE_ID_BASE = 2000
+        const val THUMB_WIDTH = 1024
     }
 }

@@ -26,21 +26,24 @@ import com.sandolpin.xivpin.ui.components.LocalWorkState
 fun rememberDownloadStarter(viewModel: DownloadViewModel): (IllustDetail) -> Unit {
     val context = LocalContext.current
     val holder = LocalWorkState.current
-    var pending by remember { mutableStateOf<IllustDetail?>(null) }
+    // 許可を聞いている間、保存するもの(作品とページ)を覚えておく
+    var pending by remember { mutableStateOf<Pair<IllustDetail, List<Int>?>?>(null) }
+    // 複数枚の作品で、ページを選んでもらっているところ
+    var choosing by remember { mutableStateOf<IllustDetail?>(null) }
     val currentViewModel by rememberUpdatedState(viewModel)
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val detail = pending
+        val target = pending
         pending = null
-        if (detail == null) return@rememberLauncherForActivityResult
+        if (target == null) return@rememberLauncherForActivityResult
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !granted) {
             holder.onShowMessage("保存の許可がないため、ダウンロードできません")
         } else {
-            currentViewModel.enqueue(detail)
+            currentViewModel.enqueue(target.first, target.second)
         }
     }
 
-    return { detail ->
+    fun begin(detail: IllustDetail, pages: List<Int>?) {
         val permission = when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> Manifest.permission.WRITE_EXTERNAL_STORAGE
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> Manifest.permission.POST_NOTIFICATIONS
@@ -49,10 +52,26 @@ fun rememberDownloadStarter(viewModel: DownloadViewModel): (IllustDetail) -> Uni
         val needAsk = permission != null &&
             ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
         if (needAsk) {
-            pending = detail
+            pending = detail to pages
             launcher.launch(permission!!)
         } else {
-            currentViewModel.enqueue(detail)
+            currentViewModel.enqueue(detail, pages)
         }
+    }
+
+    choosing?.let { detail ->
+        DownloadPageDialog(
+            thumbnails = detail.pageMediumUrls,
+            onConfirm = { pages ->
+                choosing = null
+                begin(detail, pages)
+            },
+            onDismiss = { choosing = null },
+        )
+    }
+
+    return { detail ->
+        // 2枚以上ある作品は、全部か選ぶかを聞く。1枚ならそのまま始める
+        if (detail.pageOriginalUrls.size > 1) choosing = detail else begin(detail, null)
     }
 }

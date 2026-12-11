@@ -14,7 +14,7 @@ class DownloadViewModel @Inject constructor(
     val tasks = repository.tasks
     val messages = repository.messages
 
-    fun enqueue(detail: IllustDetail) = repository.enqueue(detail)
+    fun enqueue(detail: IllustDetail, pages: List<Int>? = null) = repository.enqueue(detail, pages)
     fun retry(id: Long) = repository.retry(id)
     fun cancel(id: Long) = repository.cancel(id)
     fun clearFinished() = repository.clearFinished()

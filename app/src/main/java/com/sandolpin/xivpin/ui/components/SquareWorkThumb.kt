@@ -31,11 +31,14 @@ fun SquareWorkThumb(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val maskMode = rememberMaskMode(work)
+    val guardedClick = rememberGuardedClick(work, maskMode, onClick)
     Box(
         modifier = modifier
+            .trackCardBounds(work.stableKey)
             .clip(RoundedCornerShape(16.dp))
             .background(Xivpin.colors.card)
-            .clickable(onClick = onClick),
+            .clickable(onClick = guardedClick),
     ) {
         AsyncImage(
             model = work.thumbnailUrl,
@@ -43,7 +46,8 @@ fun SquareWorkThumb(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .workSharedElement(work.id, work.isNovel, origin),
+                .workSharedElement(work.id, work.isNovel, origin)
+                .maskedImage(maskMode, work),
         )
         BookmarkButton(
             item = work,

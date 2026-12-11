@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +46,8 @@ import com.sandolpin.xivpin.data.model.WorkItem
 import com.sandolpin.xivpin.ui.components.AvatarImage
 import com.sandolpin.xivpin.ui.components.ErrorView
 import com.sandolpin.xivpin.ui.components.FollowButton
+import com.sandolpin.xivpin.ui.components.NovelCard
+import com.sandolpin.xivpin.ui.components.NovelCardSideMargin
 import com.sandolpin.xivpin.ui.components.SquareWorkThumb
 import com.sandolpin.xivpin.ui.components.floatingBarContentPadding
 import com.sandolpin.xivpin.ui.navigation.Origin
@@ -77,6 +80,7 @@ fun UserDetailScreen(
     val profileState by viewModel.profile.collectAsStateWithLifecycle()
     val illusts by viewModel.illustSection.collectAsStateWithLifecycle()
     val manga by viewModel.mangaSection.collectAsStateWithLifecycle()
+    val novels by viewModel.novelSection.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarkSection.collectAsStateWithLifecycle()
 
     val profile = (profileState as? ProfileState.Success)?.profile
@@ -90,12 +94,22 @@ fun UserDetailScreen(
         ) {
             // 青いヘッダー + 重なるアイコン
             Box(Modifier.fillMaxWidth()) {
+                // そのユーザーが pixiv で設定しているヘッダー画像。未設定(や読み込み前)は青
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(HeaderHeight + statusBar)
                         .background(Xivpin.colors.accent),
-                )
+                ) {
+                    profile?.backgroundImageUrl?.let { url ->
+                        coil3.compose.AsyncImage(
+                            model = url,
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
+                }
                 AvatarImage(
                     url = profile?.avatarUrl ?: route.avatarUrl,
                     size = AvatarSize,
@@ -159,6 +173,14 @@ fun UserDetailScreen(
                         onOpenWork = onOpenWork,
                     )
                 }
+                if (profile == null || profile.novelCount > 0) {
+                    NovelSection(
+                        count = profile?.novelCount,
+                        state = novels,
+                        onOpenAll = { onOpenList(UserWorksKind.NOVEL, "小説") },
+                        onOpenWork = onOpenWork,
+                    )
+                }
                 WorkSection(
                     title = "ブックマーク",
                     count = null,
@@ -196,7 +218,7 @@ private fun ProfileInfo(profile: UserProfile, isMe: Boolean) {
         )
         if (!isMe) {
             Spacer(Modifier.height(12.dp))
-            FollowButton(userId = profile.id, serverFollowed = profile.isFollowed)
+            FollowButton(userId = profile.id, serverFollowed = profile.isFollowed, userName = profile.name, avatarUrl = profile.avatarUrl)
         }
         if (profile.comment.isNotBlank()) {
             Spacer(Modifier.height(16.dp))
@@ -227,27 +249,7 @@ private fun WorkSection(
     onOpenWork: (WorkItem, String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onOpenAll)
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (count != null) "$title : $count" else title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            HorizontalDivider(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-                color = Xivpin.colors.divider,
-            )
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "${title}をすべて見る")
-        }
+        SectionHeader(title = title, count = count, onClick = onOpenAll)
 
         when (state) {
             SectionState.Loading -> ThumbGrid(items = emptyList(), origin = origin, placeholders = true, onOpenWork = onOpenWork)
@@ -256,6 +258,70 @@ private fun WorkSection(
                     SectionMessage("作品がありません")
                 } else {
                     ThumbGrid(items = state.items, origin = origin, placeholders = false, onOpenWork = onOpenWork)
+                }
+            SectionState.Private -> SectionMessage("非公開です")
+            SectionState.Failed -> SectionMessage("読み込めませんでした")
+        }
+    }
+}
+
+/** 見出し行(タイトル ──── 矢印)。タップで全件一覧へ。 */
+@Composable
+private fun SectionHeader(title: String, count: Int?, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (count != null) "$title : $count" else title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        HorizontalDivider(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp),
+            color = Xivpin.colors.divider,
+        )
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "${title}をすべて見る")
+    }
+}
+
+/** 小説の欄。見出しは他の欄と同じ形で、中は小説の横長カードを並べる。 */
+@Composable
+private fun NovelSection(
+    count: Int?,
+    state: SectionState,
+    onOpenAll: () -> Unit,
+    onOpenWork: (WorkItem, String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionHeader(title = "小説", count = count, onClick = onOpenAll)
+        when (state) {
+            SectionState.Loading -> SectionMessage("読み込み中…")
+            is SectionState.Loaded ->
+                if (state.items.isEmpty()) {
+                    SectionMessage("作品がありません")
+                } else {
+                    // NovelCard は左右に余白を持つので、その分だけ幅を広げて、この欄の幅にそろえる
+                    Column {
+                        state.items.forEach { work ->
+                            NovelCard(
+                                item = work,
+                                origin = Origin.USER_NOVEL,
+                                onClick = { onOpenWork(work, Origin.USER_NOVEL) },
+                                modifier = Modifier.layout { measurable, constraints ->
+                                    val extra = (NovelCardSideMargin * 2).roundToPx()
+                                    val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra))
+                                    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+                                },
+                            )
+                        }
+                    }
                 }
             SectionState.Private -> SectionMessage("非公開です")
             SectionState.Failed -> SectionMessage("読み込めませんでした")

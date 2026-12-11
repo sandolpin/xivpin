@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,10 +28,17 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.sandolpin.xivpin.ui.components.LocalAppSettings
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +65,7 @@ fun MyScreen(
     me: UserDto?,
     onBack: () -> Unit,
     onOpenSoon: (String) -> Unit,
+    onOpenReadingList: () -> Unit,
     onOpenFollowList: (isFollower: Boolean) -> Unit,
     onOpenBookmark: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -64,21 +73,47 @@ fun MyScreen(
     onOpenMyProfile: () -> Unit,
 ) {
     val bottomPadding = floatingBarContentPadding().calculateBottomPadding()
+    val myViewModel: MyViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    androidx.compose.runtime.LaunchedEffect(me?.id) { me?.id?.let(myViewModel::load) }
+    val headerImage by myViewModel.headerUrl.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
             .padding(bottom = bottomPadding),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
+        // ヘッダー: 設定で選んだ画像を背景にする(未設定のときは、これまでどおりの無地)
+        Box(Modifier.fillMaxWidth()) {
+            if (headerImage != null) {
+                AsyncImage(
+                    model = headerImage,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+                // 文字や矢印が読めるよう、画像の上に薄い黒を重ねる
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.25f)))
             }
-            Text("自分", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = if (headerImage != null) 72.dp else 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "戻る",
+                        tint = if (headerImage != null) Color.White else LocalContentColor.current,
+                    )
+                }
+                Text(
+                    "自分",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (headerImage != null) Color.White else Color.Unspecified,
+                )
+            }
         }
 
         Row(
@@ -126,7 +161,7 @@ fun MyScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             MenuRow("ブックマーク", Icons.Filled.Favorite) { onOpenBookmark() }
-            MenuRow("読書リスト", Icons.AutoMirrored.Outlined.MenuBook) { onOpenSoon("読書リスト") }
+            MenuRow("読書リスト", Icons.AutoMirrored.Outlined.MenuBook) { onOpenReadingList() }
             MenuRow("履歴", Icons.Filled.History) { onOpenHistory() }
             Spacer(Modifier.height(8.dp))
             MenuRow("設定", Icons.Filled.Settings, onClick = onOpenSettings)

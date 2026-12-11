@@ -2,6 +2,7 @@ package com.sandolpin.xivpin.data.repository
 
 import android.webkit.CookieManager
 import com.sandolpin.xivpin.core.auth.PkceGenerator
+import com.sandolpin.xivpin.core.auth.SavedAccount
 import com.sandolpin.xivpin.core.auth.TokenStore
 import com.sandolpin.xivpin.core.auth.Tokens
 import com.sandolpin.xivpin.core.network.PixivAuthApi
@@ -79,14 +80,65 @@ class AuthRepository @Inject constructor(
             )
             response.toTokens().also { tokenStore.save(it) }
         } catch (e: HttpException) {
-            if (e.code() == 400 || e.code() == 401) tokenStore.clear()
+            if (e.code() == 400 || e.code() == 401) {
+                tokenStore.removeAccount(current.userId)
+                tokenStore.clear()
+            }
             null
         } catch (e: IOException) {
             null
         }
     }
 
+    /** 使用中のアカウントの名前とアイコンを、切り替え用の一覧に反映する。 */
+    suspend fun syncCurrentAccount(name: String?, avatarUrl: String?) = tokenStore.syncCurrentAccount(name, avatarUrl)
+
+    /** 保存してあるアカウント(切り替え先の候補)。 */
+    val accounts: Flow<List<SavedAccount>> = tokenStore.accounts
+
+    /**
+     * 保存してあるアカウントに切り替える。そのアカウントのリフレッシュトークンで新しいトークンをもらい、使用中にする。
+     * pixiv 側でトークンが失効していた(400/401)ときは、そのアカウントを一覧から外して失敗を返す。
+     */
+    suspend fun switchTo(userId: String): Result<Unit> {
+        val refresh = tokenStore.refreshTokenOf(userId)
+            ?: return Result.failure(IllegalStateException("このアカウントの情報が見つかりません"))
+        return try {
+            val response = authApi.refresh(
+                clientId = PixivConstants.CLIENT_ID,
+                clientSecret = PixivConstants.CLIENT_SECRET,
+                grantType = "refresh_token",
+                refreshToken = refresh,
+                includePolicy = true,
+            )
+            tokenStore.save(response.toTokens())
+            Result.success(Unit)
+        } catch (e: HttpException) {
+            if (e.code() == 400 || e.code() == 401) {
+                tokenStore.removeAccount(userId)
+                Result.failure(IllegalStateException("ログインの有効期限が切れています。もう一度ログインしてください"))
+            } else {
+                Result.failure(e)
+            }
+        } catch (e: IOException) {
+            Result.failure(IllegalStateException("通信に失敗しました"))
+        }
+    }
+
+    /**
+     * 別のアカウントを追加するため、ログイン画面に戻す。いまのアカウントは保存したまま残り、
+     * あとで切り替えられる(WebViewの Cookie は消して、別のアカウントでログインできるようにする)。
+     */
+    suspend fun beginAddAccount() {
+        // 念のため、いまのアカウントが一覧に入っていることを確かめてから、ログイン画面に戻す
+        tokenStore.syncCurrentAccount(null, null)
+        tokenStore.clear()
+        withContext(Dispatchers.Main) { CookieManager.getInstance().removeAllCookies(null) }
+    }
+
+    /** ログアウト。いまのアカウントは、切り替え先の一覧からも外す。 */
     suspend fun logout() {
+        tokenStore.getTokens()?.userId?.takeIf { it.isNotEmpty() }?.let { tokenStore.removeAccount(it) }
         tokenStore.clear()
         // WebViewにPixivのログイン情報が残らないよう、Cookieも消す
         withContext(Dispatchers.Main) {
@@ -99,5 +151,7 @@ class AuthRepository @Inject constructor(
         refreshToken = refreshToken,
         expiresAtMillis = System.currentTimeMillis() + expiresIn * 1000,
         userId = user?.id.orEmpty(),
+        name = user?.name.orEmpty(),
+        avatarUrl = user?.profileImageUrls?.get("px_170x170") ?: user?.profileImageUrls?.values?.lastOrNull(),
     )
 }

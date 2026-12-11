@@ -93,6 +93,9 @@ fun SearchResultScreen(
             }
         }
 
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.sandolpin.xivpin.ui.components.LocalShowR18Override provides filter?.showR18,
+        ) {
         TabbedPager(
             tabs = ResultTabs,
             modifier = Modifier.weight(1f),
@@ -105,7 +108,7 @@ fun SearchResultScreen(
                     onWorkClick = { onOpenWork(it, Origin.SEARCH_ILLUST) },
                     columnSetting = searchColumns,
                     // 列数が決まっているとき(2・3列)は、正方形に切り抜く
-                    squareImages = searchColumns != GridColumnOptions.AUTO,
+                    squareImages = GridColumnOptions.isSquare(searchColumns),
                 )
             } else {
                 NovelList(
@@ -114,6 +117,7 @@ fun SearchResultScreen(
                     onWorkClick = { onOpenWork(it, Origin.SEARCH_NOVEL) },
                 )
             }
+        }
         }
     }
 

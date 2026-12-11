@@ -3,6 +3,8 @@ package com.sandolpin.xivpin.ui.feature.bookmark
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.cachedIn
+import androidx.paging.map
+import com.sandolpin.xivpin.data.repository.BookmarkRepository
 import com.sandolpin.xivpin.core.network.PixivApiService
 import com.sandolpin.xivpin.data.repository.IllustRepository
 import com.sandolpin.xivpin.data.repository.NovelRepository
@@ -35,6 +37,7 @@ class BookmarkViewModel @Inject constructor(
     users: UserRepository,
     illustRepository: IllustRepository,
     novelRepository: NovelRepository,
+    private val bookmarks: BookmarkRepository,
 ) : ViewModel() {
 
     private val _restrict = MutableStateFlow(BookmarkRestrict.PUBLIC)
@@ -47,10 +50,19 @@ class BookmarkViewModel @Inject constructor(
     private val target = combine(users.me.map { it?.id }.filterNotNull().distinctUntilChanged(), _restrict) { id, r -> id to r }
 
     val illusts = target
-        .flatMapLatest { (id, r) -> illustRepository.userBookmarksPaged(id, r.api) }
+        .flatMapLatest { (id, r) ->
+            illustRepository.userBookmarksPaged(id, r.api).map { data ->
+                // この一覧が非公開なら、並んでいる作品は非公開ブックマーク(ロック付きのハートで表示するため記録)
+                data.map { it.also { w -> bookmarks.recordRestrict(w, r == BookmarkRestrict.PRIVATE) } }
+            }
+        }
         .cachedIn(viewModelScope)
 
     val novels = target
-        .flatMapLatest { (id, r) -> novelRepository.userBookmarksPaged(id, r.api) }
+        .flatMapLatest { (id, r) ->
+            novelRepository.userBookmarksPaged(id, r.api).map { data ->
+                data.map { it.also { w -> bookmarks.recordRestrict(w, r == BookmarkRestrict.PRIVATE) } }
+            }
+        }
         .cachedIn(viewModelScope)
 }

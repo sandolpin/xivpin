@@ -9,6 +9,7 @@ import com.sandolpin.xivpin.core.util.toUserMessage
 import com.sandolpin.xivpin.data.model.UserProfile
 import com.sandolpin.xivpin.data.model.WorkItem
 import com.sandolpin.xivpin.data.repository.IllustRepository
+import com.sandolpin.xivpin.data.repository.NovelRepository
 import com.sandolpin.xivpin.data.repository.UserRepository
 import com.sandolpin.xivpin.ui.navigation.Route
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -45,6 +46,7 @@ class UserDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val users: UserRepository,
     private val illusts: IllustRepository,
+    private val novels: NovelRepository,
 ) : ViewModel() {
 
     private val userId: Long = savedStateHandle.toRoute<Route.UserDetail>().userId
@@ -58,6 +60,9 @@ class UserDetailViewModel @Inject constructor(
     private val _mangaSection = MutableStateFlow<SectionState>(SectionState.Loading)
     val mangaSection: StateFlow<SectionState> = _mangaSection.asStateFlow()
 
+    private val _novelSection = MutableStateFlow<SectionState>(SectionState.Loading)
+    val novelSection: StateFlow<SectionState> = _novelSection.asStateFlow()
+
     private val _bookmarkSection = MutableStateFlow<SectionState>(SectionState.Loading)
     val bookmarkSection: StateFlow<SectionState> = _bookmarkSection.asStateFlow()
 
@@ -69,6 +74,7 @@ class UserDetailViewModel @Inject constructor(
         _profile.value = ProfileState.Loading
         _illustSection.value = SectionState.Loading
         _mangaSection.value = SectionState.Loading
+        _novelSection.value = SectionState.Loading
         _bookmarkSection.value = SectionState.Loading
 
         viewModelScope.launch {
@@ -85,6 +91,9 @@ class UserDetailViewModel @Inject constructor(
         }
         launchSection(_mangaSection) {
             illusts.userWorksPreview(userId, PixivApiService.CONTENT_MANGA, PREVIEW_COUNT)
+        }
+        launchSection(_novelSection) {
+            novels.userNovelsPreview(userId, NOVEL_PREVIEW_COUNT)
         }
         launchSection(_bookmarkSection) {
             illusts.userBookmarksPreview(userId, PREVIEW_COUNT)
@@ -109,5 +118,8 @@ class UserDetailViewModel @Inject constructor(
     private companion object {
         /** 4列×2段 */
         const val PREVIEW_COUNT = 8
+
+        /** 小説は横長のカードなので3件 */
+        const val NOVEL_PREVIEW_COUNT = 3
     }
 }

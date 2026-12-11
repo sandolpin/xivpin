@@ -50,6 +50,21 @@ class BookmarkRepository @Inject constructor(
     /** 作品のstableKey → 最新のブックマーク状態。載っていない作品は、一覧が持つ値のまま。 */
     val overrides: StateFlow<Map<String, Boolean>> = _overrides.asStateFlow()
 
+    private val _privateKeys = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * 非公開でブックマークしている作品のstableKey。APIの作品情報には「非公開か」が入っていないので、
+     * このアプリで登録したとき・非公開の一覧で見たとき・長押しで詳細を取ったときに分かったものだけを覚えている。
+     */
+    val privateKeys: StateFlow<Set<String>> = _privateKeys.asStateFlow()
+
+    /** 一覧や詳細で、公開/非公開が分かったときに記録する。 */
+    fun recordRestrict(item: WorkItem, isPrivate: Boolean) {
+        val key = item.stableKey
+        if (isPrivate == (key in _privateKeys.value)) return
+        _privateKeys.update { if (isPrivate) it + key else it - key }
+    }
+
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
     fun isBookmarked(item: WorkItem): Boolean = _overrides.value[item.stableKey] ?: item.isBookmarked
@@ -73,6 +88,7 @@ class BookmarkRepository @Inject constructor(
         return try {
             val resolved = if (bookmark) restrict ?: defaultRestrict() else null
             send(item, bookmark, resolved, tags)
+            recordRestrict(item, bookmark && resolved == PixivApiService.RESTRICT_PRIVATE)
             BookmarkResult.Changed(bookmark, resolved)
         } catch (e: CancellationException) {
             rollback(key, previous)
@@ -89,6 +105,7 @@ class BookmarkRepository @Inject constructor(
     suspend fun detail(item: WorkItem): BookmarkDetail {
         val dto = if (item.isNovel) api.novelBookmarkDetail(item.id) else api.illustBookmarkDetail(item.id)
         val d = dto.bookmarkDetail
+        if (d.isBookmarked) recordRestrict(item, d.restrict == PixivApiService.RESTRICT_PRIVATE)
         return BookmarkDetail(
             isBookmarked = d.isBookmarked,
             isPrivate = d.restrict == PixivApiService.RESTRICT_PRIVATE,
@@ -99,6 +116,7 @@ class BookmarkRepository @Inject constructor(
     /** ログアウト時などに、持っている状態を捨てる。 */
     fun reset() {
         _overrides.value = emptyMap()
+        _privateKeys.value = emptySet()
     }
 
     private suspend fun defaultRestrict(): String =

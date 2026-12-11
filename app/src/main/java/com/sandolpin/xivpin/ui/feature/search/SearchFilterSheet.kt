@@ -27,11 +27,10 @@ import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.sandolpin.xivpin.ui.components.OvershootModalSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,12 +69,7 @@ fun SearchFilterSheet(
 ) {
     var draft by remember { mutableStateOf(initial) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Xivpin.colors.background,
-        contentColor = Xivpin.colors.onBackground,
-    ) {
+    OvershootModalSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())

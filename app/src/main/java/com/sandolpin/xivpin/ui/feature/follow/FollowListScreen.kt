@@ -1,6 +1,16 @@
 package com.sandolpin.xivpin.ui.feature.follow
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import com.sandolpin.xivpin.data.model.WorkItem
+import com.sandolpin.xivpin.ui.components.SquareWorkThumb
+import com.sandolpin.xivpin.ui.navigation.Origin
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,6 +68,7 @@ import com.sandolpin.xivpin.ui.theme.Xivpin
 fun FollowListScreen(
     onBack: () -> Unit,
     onOpenUser: (FollowUser) -> Unit,
+    onOpenWork: (WorkItem, String) -> Unit,
     viewModel: FollowListViewModel = hiltViewModel(),
 ) {
     val isFollower = viewModel.route.isFollower
@@ -75,7 +86,7 @@ fun FollowListScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
             }
             Text(
-                text = if (isFollower) "フォロワー" else if (isPrivate) "フォロー中(非公開)" else "フォロー中",
+                text = if (isFollower) "フォロワー" else if (isPrivate) "フォロー(非公開)" else "フォロー",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
@@ -130,7 +141,7 @@ fun FollowListScreen(
                     else -> {
                         items(count = users.itemCount, key = users.itemKey { it.id }) { index ->
                             val user = users[index]
-                            if (user != null) UserRow(user, onClick = { onOpenUser(user) })
+                            if (user != null) UserCard(user, onOpenUser = { onOpenUser(user) }, onOpenWork = { onOpenWork(it, Origin.FOLLOW_LIST) })
                         }
                         if (users.loadState.append is LoadState.Loading) item(key = "append") { LoadingFooter() }
                     }
@@ -140,22 +151,53 @@ fun FollowListScreen(
     }
 }
 
+/** ユーザー1人分のカード。上段にアイコン・名前・フォローボタン、下段に最近の作品(最大3枚)を並べる。 */
 @Composable
-private fun UserRow(user: FollowUser, onClick: () -> Unit) {
-    Row(
+private fun UserCard(
+    user: FollowUser,
+    onOpenUser: () -> Unit,
+    onOpenWork: (WorkItem) -> Unit,
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .shadow(4.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(Xivpin.colors.card)
+            .padding(12.dp),
     ) {
-        AvatarImage(url = user.avatarUrl, size = 48.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(user.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("@${user.account}", style = MaterialTheme.typography.bodySmall, color = Xivpin.colors.subText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpenUser),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AvatarImage(url = user.avatarUrl, size = 40.dp)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(user.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(user.account, style = MaterialTheme.typography.bodySmall, color = Xivpin.colors.subText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(8.dp))
+            FollowButton(userId = user.id, serverFollowed = user.isFollowed, userName = user.name, avatarUrl = user.avatarUrl)
         }
-        Spacer(Modifier.width(8.dp))
-        FollowButton(userId = user.id, serverFollowed = user.isFollowed)
+        if (user.works.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            // 3枚分の枠を取り、作品が少ないときは右側を空けて、大きさをそろえる
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(3) { i ->
+                    val work = user.works.getOrNull(i)
+                    if (work != null) {
+                        SquareWorkThumb(
+                            work = work,
+                            origin = Origin.FOLLOW_LIST,
+                            onClick = { onOpenWork(work) },
+                            modifier = Modifier.weight(1f).aspectRatio(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f).aspectRatio(1f))
+                    }
+                }
+            }
+        }
     }
 }

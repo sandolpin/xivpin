@@ -1,5 +1,7 @@
 package com.sandolpin.xivpin.ui.feature.settings
 
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Sell
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -34,7 +36,15 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sandolpin.xivpin.core.datastore.AppSettings
+import com.sandolpin.xivpin.core.datastore.CloseAnimation
+import com.sandolpin.xivpin.core.datastore.MultiPageLayout
+import com.sandolpin.xivpin.core.datastore.NavTab
+import com.sandolpin.xivpin.core.datastore.TitleSize
 import com.sandolpin.xivpin.core.datastore.DarkMode
+import com.sandolpin.xivpin.core.datastore.DynamicPattern
+import com.sandolpin.xivpin.core.datastore.HiddenWorkDisplay
+import com.sandolpin.xivpin.core.datastore.StaggerFrom
+import com.sandolpin.xivpin.core.datastore.StaggerType
 import com.sandolpin.xivpin.core.datastore.DownloadNamePart
 import com.sandolpin.xivpin.core.datastore.GridColumnOptions
 import com.sandolpin.xivpin.core.datastore.PreviewQuality
@@ -45,25 +55,28 @@ import com.sandolpin.xivpin.core.datastore.SearchTarget
 import com.sandolpin.xivpin.ui.components.floatingBarContentPadding
 import com.sandolpin.xivpin.ui.theme.Xivpin
 
-private const val SEARCH_NOTE = "検索機能ができてから使われます"
 private const val DYNAMIC_NOTE = "作品の画像の色で、閲覧画面の背景をゆっくり動かします"
 
-/**
- * 設定画面。項目はテキスト(xivpin設定.txt)の順。
- * 機能がまだ無い項目は、設定の保存と画面だけ用意し、補足にそう書いている。
- */
-@Composable
-fun SettingsScreen(
-    onBack: () -> Unit,
-    onOpenApiTest: () -> Unit,
-    onOpenSoon: (String) -> Unit,
-    onOpenDownloads: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel(),
-) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val update = viewModel::update
-    var confirmLogout by remember { mutableStateOf(false) }
+/** 設定のカテゴリ。設定のトップに並び、押すとそのカテゴリだけの画面が開く。 */
+enum class SettingsCategory(val title: String, val summary: String) {
+    APPEARANCE("外観", "ダークモード・壁紙の色・文字の大きさ"),
+    NAVIGATION("ナビゲーションバー", "表示する項目と並び順・ガラス風の見た目"),
+    BROWSE("閲覧設定", "列数・画質・アニメーション・背景"),
+    SEARCH("検索設定", "検索対象・並び順・AI生成の表示"),
+    PRIVACY("プライバシー設定", "R-18の表示・非表示作品の見せ方"),
+    DOWNLOAD("ダウンロード設定", "ファイル名・ダウンロード管理"),
+    LINK("リンク", "pixiv.net のリンクをこのアプリで開く"),
+    ACCOUNT("アカウント", "アカウントの切り替え・ログアウト"),
+    ;
 
+    companion object {
+        fun fromKey(key: String): SettingsCategory = entries.firstOrNull { it.name == key } ?: APPEARANCE
+    }
+}
+
+/** 設定の1ページ分の枠(戻る矢印つきの見出しと、スクロールする本体)。 */
+@Composable
+private fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .statusBarsPadding()
@@ -77,20 +90,84 @@ fun SettingsScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
             }
-            Text("設定", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
+        content()
+    }
+}
 
-        AppearanceSection(settings, update)
-        NetworkSection(onOpenApiTest)
-        BrowseSection(settings, update)
-        SearchSection(settings, update)
-        PrivacySection(settings, update)
-        DownloadSection(settings, update, onOpenDownloads)
-
-        SettingsSection("アカウント") {
-            DisabledRow("アカウントの切り替え", "準備中(複数アカウントの保存が必要なため、別の段階で作ります)")
-            NavRow("ログアウト", onClick = { confirmLogout = true })
+/** 設定のトップ。カテゴリの一覧だけを出す。 */
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenCategory: (SettingsCategory) -> Unit,
+) {
+    SettingsPage("設定", onBack) {
+        SettingsCategory.entries.forEach { category ->
+            NavRow(title = category.title, summary = category.summary, onClick = { onOpenCategory(category) })
         }
+    }
+}
+
+/** 1つのカテゴリの設定画面。 */
+@Composable
+fun SettingsCategoryScreen(
+    category: SettingsCategory,
+    onBack: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val update = viewModel::update
+
+    SettingsPage(category.title, onBack) {
+        when (category) {
+            SettingsCategory.APPEARANCE -> AppearanceSection(settings, update)
+            SettingsCategory.NAVIGATION -> NavigationSection(settings, update)
+            SettingsCategory.BROWSE -> BrowseSection(settings, update)
+            SettingsCategory.SEARCH -> SearchSection(settings, update)
+            SettingsCategory.PRIVACY -> PrivacySection(settings, update)
+            SettingsCategory.DOWNLOAD -> DownloadSection(settings, update, onOpenDownloads)
+            SettingsCategory.LINK -> LinkSection()
+            SettingsCategory.ACCOUNT -> AccountSection(viewModel)
+        }
+    }
+}
+
+@Composable
+private fun AccountSection(viewModel: SettingsViewModel) {
+    var confirmLogout by remember { mutableStateOf(false) }
+    var showAccounts by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf(false) }
+    var accountError by remember { mutableStateOf<String?>(null) }
+    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
+    val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
+
+    SettingsSection("アカウント") {
+        NavRow("アカウントの切り替え", onClick = { accountError = null; showAccounts = true })
+        NavRow("ログアウト", onClick = { confirmLogout = true })
+    }
+
+    if (showAccounts) {
+        AccountSwitchDialog(
+            accounts = accounts,
+            currentUserId = currentUserId,
+            busy = switching,
+            error = accountError,
+            onSwitch = { id ->
+                switching = true
+                accountError = null
+                viewModel.switchTo(id) { error ->
+                    switching = false
+                    if (error == null) showAccounts = false else accountError = error
+                }
+            },
+            onAdd = {
+                showAccounts = false
+                viewModel.addAccount()
+            },
+            onDismiss = { showAccounts = false },
+        )
     }
 
     if (confirmLogout) {
@@ -129,6 +206,21 @@ private fun AppearanceSection(settings: AppSettings, update: ((AppSettings) -> A
             label = { it.label },
             onSelect = { v -> update { it.copy(darkMode = v) } },
         )
+        ChoiceRow(
+            title = "作品画面のタイトルの文字サイズ",
+            options = TitleSize.entries,
+            selected = settings.titleSize,
+            label = { it.label },
+            onSelect = { v -> update { it.copy(titleSize = v) } },
+        )
+    }
+}
+
+@Composable
+private fun NavigationSection(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) {
+    val shown = settings.navTabs
+    val hidden = NavTab.entries.filter { it !in shown }
+    SettingsSection("見た目") {
         SwitchRow(
             title = "ナビゲーションバーをLiquid Glass仕様にする",
             summary = "背景を透かしてぼかすガラス風のバー。屈折の表現はAndroid 13以降のみ(それ以前はぼかしだけ)",
@@ -137,20 +229,81 @@ private fun AppearanceSection(settings: AppSettings, update: ((AppSettings) -> A
         )
         if (settings.liquidGlassNav) {
             SliderRow(
-                title = "バーのガラスの濃さ(0で透明、大きいほど背景色が濃くなる)",
+                title = "バーのガラスの濃さ",
                 value = settings.glassOpacity,
                 range = 0..60,
                 onValueChangeFinished = { v -> update { it.copy(glassOpacity = v) } },
             )
         }
     }
+    SettingsSection("表示する項目") {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(
+                text = "ホーム・検索の右に、上から順に並びます。チェックを外すと、バーに出ません。矢印で並べ替えできます",
+                style = MaterialTheme.typography.bodySmall,
+                color = Xivpin.colors.subText,
+            )
+        }
+        shown.forEachIndexed { index, tab ->
+            NavTabRow(
+                label = tab.label,
+                checked = true,
+                onToggle = { update { s -> s.copy(navTabs = s.navTabs - tab) } },
+                onUp = if (index > 0) {
+                    { update { s -> s.copy(navTabs = s.navTabs.moved(index, index - 1)) } }
+                } else {
+                    null
+                },
+                onDown = if (index < shown.lastIndex) {
+                    { update { s -> s.copy(navTabs = s.navTabs.moved(index, index + 1)) } }
+                } else {
+                    null
+                },
+            )
+        }
+        hidden.forEach { tab ->
+            NavTabRow(
+                label = tab.label,
+                checked = false,
+                onToggle = { update { s -> s.copy(navTabs = s.navTabs + tab) } },
+                onUp = null,
+                onDown = null,
+            )
+        }
+    }
 }
 
 @Composable
-private fun NetworkSection(onOpenApiTest: () -> Unit) {
+private fun NavTabRow(
+    label: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    onUp: (() -> Unit)?,
+    onDown: (() -> Unit)?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (checked) {
+            IconButton(onClick = { onUp?.invoke() }, enabled = onUp != null) {
+                Icon(Icons.Filled.ArrowUpward, contentDescription = "上へ")
+            }
+            IconButton(onClick = { onDown?.invoke() }, enabled = onDown != null) {
+                Icon(Icons.Filled.ArrowDownward, contentDescription = "下へ")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkSection() {
     val context = LocalContext.current
-    SettingsSection("ネットワーク・リンク") {
-        NavRow("APIテスト", onClick = onOpenApiTest, summary = "開発用の動作確認画面")
+    SettingsSection("リンク") {
         NavRow(
             title = "デフォルトでリンクを開く",
             summary = "pixiv.net のリンクをこのアプリで開けるようにします。端末の設定画面で許可してください",
@@ -185,18 +338,19 @@ private fun BrowseSection(settings: AppSettings, update: ((AppSettings) -> AppSe
     SettingsSection("閲覧設定") {
         ChoiceRow(
             title = "作品の列数",
-            options = GridColumnOptions.work,
+            options = GridColumnOptions.all,
             selected = settings.gridColumns,
             label = GridColumnOptions::label,
             onSelect = { v -> update { it.copy(gridColumns = v) } },
+            illustration = { v, c -> GridIllustration(v, c) },
         )
         ChoiceRow(
             title = "イラスト検索結果のレイアウト",
-            summary = "2・3列は正方形で表示。$SEARCH_NOTE",
-            options = GridColumnOptions.search,
+            options = GridColumnOptions.all,
             selected = settings.searchGridColumns,
             label = GridColumnOptions::label,
             onSelect = { v -> update { it.copy(searchGridColumns = v) } },
+            illustration = { v, c -> GridIllustration(v, c) },
         )
         ChoiceRow(
             title = "プレビュー画像の品質",
@@ -205,6 +359,7 @@ private fun BrowseSection(settings: AppSettings, update: ((AppSettings) -> AppSe
             selected = settings.previewQuality,
             label = { it.label },
             onSelect = { v -> update { it.copy(previewQuality = v) } },
+            illustration = { v, c -> QualityIllustration(v, c) },
         )
         ChoiceRow(
             title = "全画面時の複数枚表示方法",
@@ -213,6 +368,7 @@ private fun BrowseSection(settings: AppSettings, update: ((AppSettings) -> AppSe
             selected = settings.viewerMode,
             label = { it.label },
             onSelect = { v -> update { it.copy(viewerMode = v) } },
+            illustration = { v, c -> ViewerIllustration(v, c) },
         )
         SwitchRow(
             title = "閲覧画面を動的アニメーション背景にする",
@@ -221,11 +377,24 @@ private fun BrowseSection(settings: AppSettings, update: ((AppSettings) -> AppSe
             onCheckedChange = { v -> update { it.copy(dynamicBackground = v) } },
         )
         if (settings.dynamicBackground) {
+            ChoiceRow(
+                title = "表示パターン",
+                options = DynamicPattern.entries,
+                selected = settings.dynamicPattern,
+                label = { it.label },
+                onSelect = { v -> update { it.copy(dynamicPattern = v) } },
+            )
             SliderRow(
-                title = "強さ",
+                title = "色の濃さ",
                 value = settings.dynamicStrength,
                 range = 5..100,
                 onValueChangeFinished = { v -> update { it.copy(dynamicStrength = v) } },
+            )
+            SliderRow(
+                title = "速さ",
+                value = settings.dynamicSpeed,
+                range = 20..300,
+                onValueChangeFinished = { v -> update { it.copy(dynamicSpeed = v) } },
             )
             SwitchRow(
                 title = "文字に影をつける",
@@ -238,6 +407,44 @@ private fun BrowseSection(settings: AppSettings, update: ((AppSettings) -> AppSe
                 onCheckedChange = { v -> update { it.copy(dynamicAutoTextColor = v) } },
             )
         }
+        ChoiceRow(
+            title = "複数枚の作品の表示方法",
+            summary = "「ボトムシート」は、画像を画面いっぱいに並べ、題名以降を下から引き出して見ます。「通常」は、ひとつの縦スクロールに並べます",
+            options = MultiPageLayout.entries,
+            selected = settings.multiPageLayout,
+            label = { it.label },
+            onSelect = { v -> update { it.copy(multiPageLayout = v) } },
+        )
+        ChoiceRow(
+            title = "閉じるときのアニメーション",
+            summary = "「跳ねる」は、作品を閉じて戻ったとき、カードが斜めに少し動いて、行き過ぎてから元の位置に戻ります",
+            options = CloseAnimation.entries,
+            selected = settings.closeAnimation,
+            label = { it.label },
+            onSelect = { v -> update { it.copy(closeAnimation = v) } },
+        )
+        SwitchRow(
+            title = "スタッガーアニメーションを使う",
+            summary = "一覧の作品が、順番に出てくる動き",
+            checked = settings.staggerEnabled,
+            onCheckedChange = { v -> update { it.copy(staggerEnabled = v) } },
+        )
+        if (settings.staggerEnabled) {
+            ChoiceRow(
+                title = "アニメーションの種類",
+                options = StaggerType.entries,
+                selected = settings.staggerType,
+                label = { it.label },
+                onSelect = { v -> update { it.copy(staggerType = v) } },
+            )
+            ChoiceRow(
+                title = "アニメーションの開始位置",
+                options = StaggerFrom.entries,
+                selected = settings.staggerFrom,
+                label = { it.label },
+                onSelect = { v -> update { it.copy(staggerFrom = v) } },
+            )
+        }
     }
 }
 
@@ -246,15 +453,14 @@ private fun SearchSection(settings: AppSettings, update: ((AppSettings) -> AppSe
     SettingsSection("検索設定") {
         ChoiceRow(
             title = "デフォルトの検索対象",
-            summary = SEARCH_NOTE,
             options = SearchTarget.entries,
             selected = settings.searchTarget,
             label = { it.label },
             onSelect = { v -> update { it.copy(searchTarget = v) } },
+            pillIcon = { if (it == SearchTarget.TITLE_CAPTION) Icons.Filled.Description else Icons.Filled.Sell },
         )
         ChoiceRow(
             title = "デフォルトの検索順",
-            summary = SEARCH_NOTE,
             options = SearchSort.entries,
             selected = settings.searchSort,
             label = { it.label },
@@ -262,7 +468,6 @@ private fun SearchSection(settings: AppSettings, update: ((AppSettings) -> AppSe
         )
         ChoiceRow(
             title = "検索結果の表示",
-            summary = SEARCH_NOTE,
             options = SearchPaging.entries,
             selected = settings.searchPaging,
             label = { it.label },
@@ -270,7 +475,6 @@ private fun SearchSection(settings: AppSettings, update: ((AppSettings) -> AppSe
         )
         SwitchRow(
             title = "検索結果でR-18を表示",
-            summary = SEARCH_NOTE,
             checked = settings.searchShowR18,
             onCheckedChange = { v -> update { it.copy(searchShowR18 = v) } },
         )
@@ -291,6 +495,20 @@ private fun PrivacySection(settings: AppSettings, update: ((AppSettings) -> AppS
             summary = "ホーム・新着・ユーザー詳細などの一覧に効きます",
             checked = settings.showR18,
             onCheckedChange = { v -> update { it.copy(showR18 = v) } },
+        )
+        SwitchRow(
+            title = "R-18Gを表示",
+            summary = "グロテスクな表現を含む作品。通常はオフのままにしておくことをおすすめします",
+            checked = settings.showR18G,
+            onCheckedChange = { v -> update { it.copy(showR18G = v) } },
+        )
+        ChoiceRow(
+            title = "非表示作品の表示",
+            summary = "R-18・R-18Gを表示しない設定のとき、その作品を一覧でどう見せるか",
+            options = HiddenWorkDisplay.entries,
+            selected = settings.hiddenWorkDisplay,
+            label = { it.label },
+            onSelect = { v -> update { it.copy(hiddenWorkDisplay = v) } },
         )
         SwitchRow(
             title = "ブックマーク時に非公開にする",
@@ -396,3 +614,4 @@ private fun NamePartRow(
 /** from の要素を to の位置へ動かした新しいリスト。 */
 private fun <T> List<T>.moved(from: Int, to: Int): List<T> =
     toMutableList().apply { add(to, removeAt(from)) }
+

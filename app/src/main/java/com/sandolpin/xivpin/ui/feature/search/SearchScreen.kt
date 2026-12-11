@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,7 +94,7 @@ fun SearchScreen(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val historyWords by viewModel.historyWords.collectAsStateWithLifecycle()
-    val bookmarkTags by viewModel.bookmarkTags.collectAsStateWithLifecycle()
+    val savedTags by viewModel.savedTags.collectAsStateWithLifecycle()
     val trendIllust by viewModel.trendIllust.collectAsStateWithLifecycle()
     val trendNovel by viewModel.trendNovel.collectAsStateWithLifecycle()
     var trendTab by rememberSaveable { mutableIntStateOf(0) }
@@ -170,17 +172,18 @@ fun SearchScreen(
                     }
                 }
 
-                // ブックマークタブ(自分のブックマークの分類)
+                // ブックマークタグ(作品のタグを長押しして保存したもの)
                 val bookmarkHeaderOrder = order++
                 item(key = "bookmark_header") {
-                    Staggered(topStagger, bookmarkHeaderOrder) { SearchSectionHeader(title = "ブックマークタブ") }
+                    Staggered(topStagger, bookmarkHeaderOrder) { SearchSectionHeader(title = "ブックマークタグ") }
                 }
                 val bookmarkBodyOrder = order++
                 item(key = "bookmark_body") {
                     Staggered(topStagger, bookmarkBodyOrder) {
-                        BookmarkTagsBody(
-                            state = bookmarkTags,
-                            onClick = { name -> onOpenSoon("ブックマーク: $name") },
+                        SavedTagsBody(
+                            tags = savedTags,
+                            onClick = { name -> search(name) },
+                            onLongClick = viewModel::removeSavedTag,
                         )
                     }
                 }
@@ -226,41 +229,50 @@ private fun MutedText(text: String) {
     )
 }
 
-/** ブックマークの分類。無いときは設計画像どおり「まだコンテンツがありません」。 */
-@OptIn(ExperimentalLayoutApi::class)
+/** 保存したタグ。無いときは設計画像どおり「まだコンテンツがありません」。タップで検索、長押しで保存を解除。 */
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun BookmarkTagsBody(
-    state: Loadable<List<BookmarkTag>>,
+private fun SavedTagsBody(
+    tags: List<String>,
     onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
 ) {
-    when (state) {
-        Loadable.Loading -> MutedText("読み込み中…")
-        Loadable.Failed -> MutedText("読み込めませんでした")
-        is Loadable.Loaded ->
-            if (state.value.isEmpty()) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Outlined.BookmarkBorder, contentDescription = null, modifier = Modifier.size(32.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text("まだコンテンツがありません", style = MaterialTheme.typography.bodyLarge)
-                }
-            } else {
-                FlowRow(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    state.value.forEach { tag ->
-                        FilterPill(
-                            label = "${tag.name} (${tag.count})",
-                            selected = false,
-                            onClick = { onClick(tag.name) },
+    if (tags.isEmpty()) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.BookmarkBorder, contentDescription = null, modifier = Modifier.size(32.dp))
+            Spacer(Modifier.width(12.dp))
+            Text("まだコンテンツがありません", style = MaterialTheme.typography.bodyLarge)
+        }
+    } else {
+        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        FlowRow(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            tags.forEach { tag ->
+                Text(
+                    text = tag,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .border(1.dp, Xivpin.colors.divider, CircleShape)
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClick = { onClick(tag) },
+                            onLongClick = {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                onLongClick(tag)
+                            },
                         )
-                    }
-                }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
+        }
     }
 }
 

@@ -27,7 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material3.CircularProgressIndicator
+import com.sandolpin.xivpin.ui.components.ShapeLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +60,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Size
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.LaunchedEffect
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.sandolpin.xivpin.core.datastore.ViewerMode
+import com.sandolpin.xivpin.data.model.WorkType
+import com.sandolpin.xivpin.ui.feature.detail.UgoiraPlayer
+import com.sandolpin.xivpin.ui.feature.detail.UgoiraSeekBar
+import com.sandolpin.xivpin.ui.feature.detail.UgoiraUiState
+import com.sandolpin.xivpin.ui.theme.DarkXivpinColors
+import com.sandolpin.xivpin.ui.theme.LocalXivpinColors
 import com.sandolpin.xivpin.ui.components.LocalAppSettings
 import com.sandolpin.xivpin.ui.feature.download.DownloadViewModel
 import com.sandolpin.xivpin.ui.feature.download.rememberDownloadStarter
@@ -87,6 +98,7 @@ fun ViewerScreen(
     downloadViewModel: DownloadViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val ugoira by viewModel.ugoira.collectAsStateWithLifecycle()
     var chromeVisible by remember { mutableStateOf(true) }
     ImmersiveMode(hideBars = !chromeVisible)
     val startDownload = rememberDownloadStarter(downloadViewModel)
@@ -98,9 +110,9 @@ fun ViewerScreen(
             .background(Color.Black),
     ) {
         when (val current = state) {
-            ViewerUiState.Loading -> CircularProgressIndicator(
+            ViewerUiState.Loading -> ShapeLoadingIndicator(
                 modifier = Modifier.align(Alignment.Center),
-                color = Color.White,
+                containerColor = Color.White,
             )
 
             // 背景が黒なので、文字は白にする(ライトテーマでも読める)
@@ -112,6 +124,24 @@ fun ViewerScreen(
                 val pageCount = current.pages.size
                 val start = startPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
                 val onTap = { chromeVisible = !chromeVisible }
+                if (current.detail.item.type == WorkType.UGOIRA) {
+                    UgoiraViewer(
+                        firstPageUrl = current.pages.firstOrNull(),
+                        ugoiraState = ugoira,
+                        chromeVisible = chromeVisible,
+                        onTap = onTap,
+                        onRetry = viewModel::loadUgoira,
+                    )
+                    AnimatedVisibility(
+                        visible = chromeVisible,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.align(Alignment.TopStart),
+                    ) {
+                        ViewerTopBar(onBack = onBack, label = "", onDownload = { startDownload(current.detail) })
+                    }
+                    return@Box
+                }
                 // 1枚だけの作品は、並べる方向に関係なく、中央に1枚だけ出す(ページ送りの仕組みで足りる)
                 val currentPage: Int
                 if (pageCount > 1 && viewerMode == ViewerMode.VERTICAL) {
@@ -166,6 +196,79 @@ fun ViewerScreen(
 }
 
 /**
+ * うごイラの全画面表示。コマを画面いっぱいに出して再生し、下に、再生・一時停止とコマの位置のバー(Liquid Glass)を出す。
+ * バーは、画面をタップで出し入れする操作バーと一緒に、出たり消えたりする。
+ */
+@Composable
+private fun UgoiraViewer(
+    firstPageUrl: String?,
+    ugoiraState: UgoiraUiState,
+    chromeVisible: Boolean,
+    onTap: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val settings = LocalAppSettings.current
+    val backdrop = rememberLayerBackdrop()
+    val player = (ugoiraState as? UgoiraUiState.Ready)?.data?.let { data -> remember(data) { UgoiraPlayer(data) } }
+    if (player != null) LaunchedEffect(player) { player.run() }
+
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+            ZoomableContainer(onTap = onTap, modifier = Modifier.fillMaxSize()) {
+                val frame = player?.bitmap
+                if (frame != null) {
+                    Image(
+                        bitmap = frame,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (firstPageUrl != null) {
+                    // コマを読み込むあいだは、1コマ目の画像を出しておく
+                    ViewerPage(url = firstPageUrl, fit = true)
+                }
+            }
+            if (ugoiraState is UgoiraUiState.Loading) {
+                ShapeLoadingIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    containerColor = Color.White,
+                )
+            }
+            if (ugoiraState is UgoiraUiState.Error) {
+                Text(
+                    text = "うごイラを読み込めませんでした。タップで再試行",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.align(Alignment.Center).clickable(onClick = onRetry).padding(16.dp),
+                )
+            }
+        }
+        if (player != null) {
+            AnimatedVisibility(
+                visible = chromeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                // 背景が黒なので、バーは常にダーク配色(ライトテーマでも見える)
+                CompositionLocalProvider(
+                    LocalXivpinColors provides DarkXivpinColors,
+                    LocalContentColor provides Color.White,
+                ) {
+                    UgoiraSeekBar(
+                        player = player,
+                        backdrop = backdrop,
+                        glass = settings.liquidGlassNav,
+                        glassAlpha = settings.glassOpacity / 100f,
+                        modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * 1ページ。常にオリジナル画質で読み込む(Size.ORIGINAL。指定しないと、表示サイズに縮めて読み込まれてしまう)。
  *
  * @param fit true: 画面に収まる大きさで中央に置く(1枚・横ページ送り)。false: 幅いっぱいにして縦に並べる
@@ -190,7 +293,7 @@ private fun ViewerPage(url: String, fit: Boolean) {
                     modifier = placeholderModifier(fit),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
+                    ShapeLoadingIndicator(containerColor = Color.White)
                 }
             },
             error = {

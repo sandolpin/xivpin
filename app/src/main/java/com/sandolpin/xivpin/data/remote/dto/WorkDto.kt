@@ -72,6 +72,9 @@ data class NovelSeriesDto(
 @Serializable
 data class NovelDetailResponse(
     val novel: NovelDto,
+    /** シリーズ小説の、前の話・次の話(非公式・未確認の項目名) */
+    @SerialName("series_prev") val seriesPrev: NovelDto? = null,
+    @SerialName("series_next") val seriesNext: NovelDto? = null,
 )
 
 @Serializable
@@ -91,6 +94,7 @@ data class NovelDto(
     @SerialName("total_view") val totalView: Int = 0,
     @SerialName("total_bookmarks") val totalBookmarks: Int = 0,
     @SerialName("is_bookmarked") val isBookmarked: Boolean = false,
+    @SerialName("total_comments") val totalComments: Int = 0,
 )
 
 @Serializable

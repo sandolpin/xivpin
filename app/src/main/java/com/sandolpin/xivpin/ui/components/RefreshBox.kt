@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -17,12 +18,17 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -59,7 +65,8 @@ fun RefreshBox(
             ShapeRefreshIndicator(
                 state = state,
                 isRefreshing = isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter),
+                // 上にガラスのタブが浮いている画面では、その下に出す
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = LocalTopOverlayInset.current),
             )
         },
         content = content,
@@ -67,6 +74,36 @@ fun RefreshBox(
 }
 
 private val IndicatorSize = 48.dp
+
+/**
+ * 引っ張って更新と同じ、図形が変わりながら回る読み込みの印(引っ張る操作なしで、ただ回り続ける)。
+ * 全画面表示の読み込みなど、画面の真ん中に出す場所に使う。
+ */
+@Composable
+fun ShapeLoadingIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = Xivpin.colors.accent,
+    containerColor: Color = Xivpin.colors.background,
+) {
+    val morphs = remember { LoadingShapes.morphs }
+    val clock = rememberLoadingClock(active = true)
+    val path = remember { Path() }
+    Box(
+        modifier = modifier
+            .size(IndicatorSize)
+            .shadow(4.dp, CircleShape)
+            .clip(CircleShape)
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(28.dp)) {
+            val cycle = loadingCycle(clock.longValue, morphs.size)
+            val index = floor(cycle).toInt().coerceIn(0, morphs.size - 1)
+            morphs[index].toComposePath((cycle - index).coerceIn(0f, 1f), size.minDimension, path)
+            rotate(loadingSpin(clock.longValue)) { drawPath(path, color) }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,20 +113,8 @@ private fun ShapeRefreshIndicator(
     modifier: Modifier,
 ) {
     val morphs = remember { LoadingShapes.morphs }
-    val transition = rememberInfiniteTransition(label = "refreshShape")
-    // 0 → 図形の数。整数部が「いまの図形」、小数部が「次の図形への変形の進み具合」
-    val cycle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = morphs.size.toFloat(),
-        animationSpec = infiniteRepeatable(tween(durationMillis = 650 * morphs.size, easing = LinearEasing), RepeatMode.Restart),
-        label = "cycle",
-    )
-    val spin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 2_400, easing = LinearEasing), RepeatMode.Restart),
-        label = "spin",
-    )
+    // 引っ張っている間も、更新中も、同じ時計で図形を変えながら回す(端末のアニメーション設定に左右されない)
+    val clock = rememberLoadingClock(active = isRefreshing || state.distanceFraction > 0f)
     val color = Xivpin.colors.accent
     val containerColor = Xivpin.colors.background
     val path = remember { Path() }
@@ -112,18 +137,41 @@ private fun ShapeRefreshIndicator(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(28.dp)) {
+            val cycle = loadingCycle(clock.longValue, morphs.size)
             val index = floor(cycle).toInt().coerceIn(0, morphs.size - 1)
-            val local = if (isRefreshing) cycle - index else (state.distanceFraction * 1.5f).coerceIn(0f, 1f)
-            val morph = if (isRefreshing) morphs[index] else morphs[0]
-            val rotation = if (isRefreshing) spin else state.distanceFraction * 270f
-            val scale = size.minDimension
-            morph.toComposePath(local.coerceIn(0f, 1f), scale, path)
-            rotate(rotation) {
+            morphs[index].toComposePath((cycle - index).coerceIn(0f, 1f), size.minDimension, path)
+            rotate(loadingSpin(clock.longValue)) {
                 drawPath(path, color)
             }
         }
     }
 }
+
+private const val MORPH_MILLIS = 650L
+private const val SPIN_MILLIS = 2_400L
+
+/**
+ * 読み込み表示用の時計(経過ミリ秒)。フレームごとに進む。
+ * rememberInfiniteTransition は、端末の「アニメーション無効」「省電力」の設定で止まってしまうため使わない。
+ */
+@Composable
+private fun rememberLoadingClock(active: Boolean): LongState {
+    val clock = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        val start = withFrameNanos { it } - clock.longValue * 1_000_000L
+        while (true) {
+            withFrameNanos { clock.longValue = (it - start) / 1_000_000L }
+        }
+    }
+    return clock
+}
+
+/** 0 〜 図形の数。整数部がいまの図形、小数部が次の図形への変形の進み具合。 */
+private fun loadingCycle(millis: Long, count: Int): Float =
+    (millis % (MORPH_MILLIS * count)).toFloat() / MORPH_MILLIS
+
+private fun loadingSpin(millis: Long): Float = (millis % SPIN_MILLIS).toFloat() / SPIN_MILLIS * 360f
 
 /** 変形の途中の形を、Composeの Path にする(androidx.graphics.shapes の公式サンプルと同じ作り方)。 */
 private fun Morph.toComposePath(progress: Float, scale: Float, path: Path) {
