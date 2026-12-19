@@ -40,6 +40,18 @@ import com.sandolpin.xivpin.core.datastore.CloseAnimation
 import com.sandolpin.xivpin.core.datastore.MultiPageLayout
 import com.sandolpin.xivpin.core.datastore.NavTab
 import com.sandolpin.xivpin.core.datastore.TitleSize
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.DarkMode as DarkModeIcon
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.sandolpin.xivpin.core.datastore.DarkBackground
 import com.sandolpin.xivpin.core.datastore.DarkMode
 import com.sandolpin.xivpin.core.datastore.DynamicPattern
 import com.sandolpin.xivpin.core.datastore.HiddenWorkDisplay
@@ -204,13 +216,36 @@ private fun AppearanceSection(settings: AppSettings, update: ((AppSettings) -> A
             options = DarkMode.entries,
             selected = settings.darkMode,
             label = { it.label },
+            pillIcon = {
+                when (it) {
+                    DarkMode.SYSTEM -> Icons.Filled.BrightnessAuto
+                    DarkMode.LIGHT -> Icons.Filled.LightMode
+                    DarkMode.DARK -> Icons.Filled.DarkModeIcon
+                }
+            },
             onSelect = { v -> update { it.copy(darkMode = v) } },
+        )
+        ChoiceRow(
+            title = "ダークモード時の背景色",
+            options = DarkBackground.entries,
+            selected = settings.darkBackground,
+            label = { it.label },
+            leading = {
+                Box(
+                    Modifier
+                        .size(width = 44.dp, height = 28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (it == DarkBackground.BLACK) Color(0xFF000000) else Color(0xFF4A4A4A)),
+                )
+            },
+            onSelect = { v -> update { it.copy(darkBackground = v) } },
         )
         ChoiceRow(
             title = "作品画面のタイトルの文字サイズ",
             options = TitleSize.entries,
             selected = settings.titleSize,
             label = { it.label },
+            illustration = { v, c -> TitleSizeIllustration(v, c) },
             onSelect = { v -> update { it.copy(titleSize = v) } },
         )
     }
@@ -417,7 +452,7 @@ private fun BrowseSection(settings: AppSettings, update: ((AppSettings) -> AppSe
         )
         ChoiceRow(
             title = "閉じるときのアニメーション",
-            summary = "「跳ねる」は、作品を閉じて戻ったとき、カードが斜めに少し動いて、行き過ぎてから元の位置に戻ります",
+            summary = "「跳ねる」は、作品を閉じて戻ったとき、カードが少し行き過ぎてから元の位置に戻ります。アニメーションの種類とは関係なく働きます",
             options = CloseAnimation.entries,
             selected = settings.closeAnimation,
             label = { it.label },
@@ -471,12 +506,26 @@ private fun SearchSection(settings: AppSettings, update: ((AppSettings) -> AppSe
             options = SearchPaging.entries,
             selected = settings.searchPaging,
             label = { it.label },
+            illustration = { v, c -> SearchPagingIllustration(v, c) },
             onSelect = { v -> update { it.copy(searchPaging = v) } },
+        )
+        ChoiceRow(
+            title = "1ページの表示件数",
+            summary = "検索結果を「ページ送り」にしたときの、1ページに出す作品の数",
+            options = com.sandolpin.xivpin.core.datastore.SearchPageSizes,
+            selected = settings.searchPageSize,
+            label = { "${it}件" },
+            onSelect = { v -> update { it.copy(searchPageSize = v) } },
         )
         SwitchRow(
             title = "検索結果でR-18を表示",
             checked = settings.searchShowR18,
             onCheckedChange = { v -> update { it.copy(searchShowR18 = v) } },
+        )
+        SwitchRow(
+            title = "検索結果でR-18Gを表示",
+            checked = settings.searchShowR18G,
+            onCheckedChange = { v -> update { it.copy(searchShowR18G = v) } },
         )
         SwitchRow(
             title = "AI生成の絵を表示",
@@ -508,6 +557,17 @@ private fun PrivacySection(settings: AppSettings, update: ((AppSettings) -> AppS
             options = HiddenWorkDisplay.entries,
             selected = settings.hiddenWorkDisplay,
             label = { it.label },
+            leading = {
+                when (it) {
+                    HiddenWorkDisplay.HIDE -> Icon(Icons.Filled.VisibilityOff, null, tint = Xivpin.colors.onBackground, modifier = Modifier.size(28.dp))
+                    HiddenWorkDisplay.FILL -> Box(Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF8E8E8E)))
+                    HiddenWorkDisplay.BLUR -> Box(
+                        Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)).background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFFFFF59D), Color(0xFFFFD54F))),
+                        ),
+                    )
+                }
+            },
             onSelect = { v -> update { it.copy(hiddenWorkDisplay = v) } },
         )
         SwitchRow(
@@ -515,6 +575,12 @@ private fun PrivacySection(settings: AppSettings, update: ((AppSettings) -> AppS
             summary = "ハートを押したとき、非公開ブックマークとして保存します",
             checked = settings.privateBookmark,
             onCheckedChange = { v -> update { it.copy(privateBookmark = v) } },
+        )
+        SwitchRow(
+            title = "非公開ブックマークの表示に認証を求める",
+            summary = "非公開のブックマークを開くとき、生体認証か端末のPIN(画面ロック)を求めます。Android 10以前では、生体認証のみです",
+            checked = settings.lockPrivateBookmarks,
+            onCheckedChange = { v -> update { it.copy(lockPrivateBookmarks = v) } },
         )
     }
 }
